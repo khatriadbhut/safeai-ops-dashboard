@@ -50,6 +50,7 @@ Compare the seven source fields after service normalisation, before optional-val
 Among other services missing that date, choose the closest median requests/p95/cost profile by mean squared relative distance, scaled per field by max(candidate, median, 1); ignore unavailable dimensions, break ties alphabetically. This compares different units fairly and stays a suggestion, never a relabelling.
 
 ## D8. Trend coverage, improvement and onset (Builder)
+Superseded by D22 for coverage and D23 for onset; original text retained below.
 Require all seven dates in both comparison windows; otherwise return steady with an insufficient-data explanation. Better uses D5's thresholds in reverse, and worse takes priority if indicators disagree; unavailable metrics do not trigger changes.
 Since is the first consecutive asOf date whose rolling D5 comparison is worse, stopping at a steady/better/incomplete comparison. It describes a reproducible detection run, not a guessed incident start.
 
@@ -138,7 +139,7 @@ median. (Absolute threshold added after review D26: ratio alone backdates onsets
 "Error rate rose enough to cross both thresholds" says nothing to an ops lead. Reasons become
 "errors 0.84% → 2.70%" / "p95 336 ms → 1.1 s". Rule text stays in this file, not on the page.
 
-## D25. One view endpoint for the page (Lead)
+## D25. One view endpoint for the page (Lead-decided, Builder-implemented)
 `GET /api/view?q=&from=&to=` returns everything the page renders (alerts, summary, per-service period
 and daily rows, issues) in one response. The resource endpoints (/api/services, /api/usage,
 /api/issues, /api/overview) stay for raw access. Why: the page stays a pure render of one response,
@@ -148,3 +149,71 @@ one request per change, and all the maths lives in tested server code, not the b
 - `/api/overview` ignored `q` while `/api/usage` honoured it, so totals could disagree with visible rows.
   Accepted: overview takes `q` too (my phase 1 spec had left it out). Fixed in phase 2.
 - D23 onset used the ratio only. Accepted: onset needs both D5 thresholds. D23 updated.
+
+
+## D27. Daily spend denominators and coverage (Builder)
+A service's cost-per-day average divides by days with a reported cost, excluding missing rows and
+null costs. Fleet cost-per-day is the sum of those service averages, so a service gap cannot fake
+savings. An entirely unavailable service average is null; an empty fleet is zero. Add costPerDay
+to each view service's period/previous metrics so the page renders cost comparisons without
+recomputing spend from daily rows. Summary coverage reports present rows versus calendar days;
+the page also states previous-window gaps and missing metric values from the supplied histories.
+Resource endpoints retain their existing permissive out-of-dataset ranges; the new view endpoint
+rejects out-of-dataset periods as requested in D25's implementation contract.
+
+## D28. Interaction state and source note count (Builder)
+The URL stores q, from, to, sort (metric and direction), and expanded service. Text input is
+coalesced over 180 ms; stale requests are cancelled. Pointer range changes request one view on
+release; keyboard changes request one view per key. Sorting renders the same response locally.
+Flagged services stay first in both sort directions; missing metric values sort last.
+The details label uses the actual issue count: six in this dataset, including both the quarantined
+conflict and the missing-day note for web-gateway. UX.md's example count of five is illustrative;
+every source note remains accessible. D23's 21 Oct onset takes precedence over example dates.
+
+
+## D29. Period status versus the current alert (Builder)
+D25 says the summary follows both q and the period, whereas alerts always describe asOf.
+Therefore service status/reasons and the action count compare the selected period with its
+same-length predecessor using D5 thresholds and D22's four-day minimum. The ring and pinned rows
+use that period status. The global alert keeps its last-seven-versus-previous-seven comparison.
+Service onset is supplied only for a worse period status and remains the current daily run ending
+at asOf (or null when no such run exists); changing the display range never backdates that run.
+
+## D30. Resume existing work and preserve the design (Owner, Lead)
+On 4 Dec the Owner requested continuing the paused take-home with multi-agent checks and final
+Astra review. The existing phase-two source and original dataset were preserved. A read-only data
+checker, Astra reviewer, and frontend builder worked on disjoint responsibilities; the Lead owned
+metrics fixes, integration, documentation, and browser verification. This updates D19's orchestration
+for this session, with no change to the four-element UI.
+
+## D31. Missing evidence is not steady or zero (Astra, accepted by Lead)
+Fewer than four available days in either window now yields status `insufficient`, with assessed and
+unassessed counts in the view response. The UI states this instead of claiming all services are steady.
+A selected service with no rows has unavailable spend. Fleet daily spend is unavailable if any
+selected service has no cost observations, and a comparison requires observations for the same
+services on both sides. Partial observed totals are labelled partial. Added regression coverage for
+one-to-three-day periods, missing search cost on 9 Oct, missing web-gateway on 19 Oct, and actual zero.
+
+## D32. Label scope and aggregation explicitly (Astra, accepted by Lead)
+The ring says `in view`; the current alert says `Fleet`. If a full preceding comparison window does
+not fit, say that rather than implying there is no earlier data. The caption explains that period
+p95 is the request-weighted mean of daily p95s, not a combined percentile. Invalid date links offer
+a reset action. The slash shortcut leaves typed slash characters alone inside editable controls.
+
+## D33. API filter consistency and fixed-fixture scope (Data checker, Lead)
+The view endpoint now intersects the validated exact service filter with q, matching usage and
+overview. Default view ranges clamp to the dataset start. The README documents the supplied nonempty
+daily fixture assumption; arbitrary empty datasets or multi-region source schemas are outside this
+take-home. No dependencies or framework were introduced.
+
+## D34. Browser verification and final integration (Lead)
+The in-app browser was unavailable before navigation (tool sandboxPolicy connection error). An
+isolated installed Chrome session with Playwright checked the local server instead. Ten groups
+passed, covering pointer/keyboard ranges, drill-down, URL state, filters, failed-fetch recovery,
+invalid-date reset, missing-cost and insufficient-assessment copy, and six viewport widths. No
+page errors. Screenshots exposed overlapping mobile date labels and cramped comparison text;
+z-index and spacing fixes were applied and all browser groups passed again. The numeric action
+denominator now counts assessed services only and disappears when there are none (Astra follow-up).
+Automated tests: 93 passed. Local browser tooling and run logs remain ignored. README, a submission
+draft, and a verification record complete the reviewable deliverable. Employer submission remains
+with the applicant under the standing manual-submission instruction.

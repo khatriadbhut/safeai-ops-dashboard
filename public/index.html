@@ -1,1 +1,24 @@
-<!doctype html><title>Operations dashboard</title><p>Dashboard UI pending owner decisions.</p>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Service operations · Morning view</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main aria-label="Service operations">
+    <h1 class="sr-only">Service operations · Morning view</h1>
+    <section id="sentence" aria-label="Fleet summary" aria-live="polite" aria-atomic="true"></section>
+    <section id="workspace" aria-label="Service history">
+      <div id="find"></div>
+      <div id="matrix"></div>
+      <p id="caption" class="muted">shade = vs each service's normal · error rates are request-weighted · p95 is the request-weighted mean of daily p95s</p>
+      <div id="issues"></div>
+    </section>
+    <noscript>This view needs JavaScript to load service metrics.</noscript>
+  </main>
+</body>
+</html>

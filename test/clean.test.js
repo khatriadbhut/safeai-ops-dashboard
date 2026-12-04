@@ -36,7 +36,8 @@ test('R2: normalise names and quarantine a conflict; match an eligible median pr
   const conflict = issues.find((issue) => issue.kind === 'conflict');
   assert.equal(conflict.service, 'alpha');
   assert.match(conflict.message, /probably beta/);
-  assert.match(conflict.action, /Quarantined/);
+  assert.equal(conflict.action, 'Left out of totals.');
+  assert.deepEqual(conflict.cell, { service: 'beta', date: '2024-02-28' });
   assert.equal(rows.find((entry) => entry.date === '2024-02-28' && entry.service === 'alpha').requests, 100);
   assert.equal(rows.some((entry) => entry.date === '2024-02-28' && entry.service === 'beta'), false);
 });
@@ -86,7 +87,7 @@ test('R5: missing latency keeps the row and records a note', () => {
   const { rows, issues } = cleanRecords([row({ p95_ms: null })]);
   assert.deepEqual(rows, [row({ p95_ms: null })]);
   assert.equal(issues[0].kind, 'missing-p95');
-  assert.match(issues[0].action, /Excluded it from latency averages/);
+  assert.equal(issues[0].action, 'Excluded from latency.');
 });
 
 test('R6/R7: weekend traffic dips and whole-number costs are valid', () => {
@@ -188,7 +189,7 @@ test('real file: exactly six issues at the expected rows, with no guessed repair
   ]);
   assert.equal(new Set(issues.map((issue) => issue.id)).size, 6);
   for (const issue of issues) {
-    assert.deepEqual(Object.keys(issue).sort(), ['action', 'date', 'id', 'kind', 'message', 'service', 'severity']);
+    assert.deepEqual(Object.keys(issue).sort(), ['action', 'cell', 'date', 'id', 'kind', 'message', 'service', 'severity']);
     assert.ok(['info', 'warn'].includes(issue.severity));
     assert.ok(issue.message.length > 10);
     assert.ok(issue.action.length > 10);
@@ -208,4 +209,19 @@ test('real file: exactly six issues at the expected rows, with no guessed repair
     requests: 95398, errors: 445, p95_ms: 183, cost_usd: 96.98,
   });
   assert.equal(rows.some((entry) => entry.requests === 588035 && entry.p95_ms === 46), false);
+});
+
+
+test('issues carry short actions and point to the affected cell without relabelling conflicts', async () => {
+  const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
+  const { issues } = cleanRecords(raw);
+  const conflict = issues.find((issue) => issue.kind === 'conflict');
+  assert.equal(conflict.service, 'payments-api');
+  assert.deepEqual(conflict.cell, { service: 'web-gateway', date: '2026-10-19' });
+  const actions = { duplicate: 'Counted once.', 'missing-day': 'Left blank, not filled in.',
+    'missing-p95': 'Excluded from latency.', 'invalid-cost': 'Left out of totals.', conflict: 'Left out of totals.' };
+  for (const issue of issues) {
+    assert.equal(issue.action, actions[issue.kind]);
+    if (issue !== conflict) assert.deepEqual(issue.cell, { service: issue.service, date: issue.date });
+  }
 });

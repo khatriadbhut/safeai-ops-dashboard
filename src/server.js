@@ -3,8 +3,8 @@ import { readFile, realpath } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanRecords } from './data/clean.js';
-import { isIsoDate } from './data/dates.js';
-import { dataRange, listServices, overview, selectRows } from './data/metrics.js';
+import { addDays, isIsoDate } from './data/dates.js';
+import { dataRange, listServices, overview, selectRows, view } from './data/metrics.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = resolve(ROOT, 'public');
@@ -31,7 +31,7 @@ const CONTENT_TYPES = {
 
 function roundResponse(key, value) {
   if (typeof value !== 'number' || Number.isInteger(value)) return value;
-  const places = key === 'errorRate' ? 8 : 2;
+  const places = ['errorRate', 'previousErrorRate'].includes(key) || (['before', 'after'].includes(key) && this.metric === 'errorRate') ? 8 : 2;
   return Number(value.toFixed(places));
 }
 
@@ -40,15 +40,16 @@ function json(response, status, body) {
   response.end(JSON.stringify(body, roundResponse));
 }
 
-function parseFilters(params) {
+function parseFilters(params, isView = false) {
   const service = params.get('service')?.trim().toLowerCase() || undefined;
-  const from = params.get('from') || bounds.from;
+  const from = params.get('from') || (isView ? [bounds.from, addDays(bounds.to, -6)].sort().at(-1) : bounds.from);
   const to = params.get('to') || bounds.to;
   if (service && !services.includes(service)) throw new Error('Unknown service.');
   if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) {
     throw new Error('Dates must be valid calendar dates in YYYY-MM-DD form.');
   }
   if (from && to && from > to) throw new Error('from must be on or before to.');
+  if (isView && (from < bounds.from || to > bounds.to)) throw new Error('Dates must be inside the data range.');
   return { service, from, to, q: params.get('q') || '' };
 }
 
@@ -112,19 +113,22 @@ async function handleRequest(request, response) {
 }
 
 function serveApi(response, pathname, params) {
-  const routes = new Set(['/api/services', '/api/overview', '/api/usage', '/api/issues', '/api/health']);
+  const routes = new Set(['/api/services', '/api/overview', '/api/usage', '/api/issues', '/api/health', '/api/view']);
   if (!routes.has(pathname)) {
     json(response, 404, { error: 'API route not found.' });
     return;
   }
   let filters;
   try {
-    filters = parseFilters(params);
+    filters = parseFilters(params, pathname === '/api/view');
   } catch (error) {
     json(response, 400, { error: error.message });
     return;
   }
   switch (pathname) {
+    case '/api/view':
+      json(response, 200, view(rows, issues, filters));
+      break;
     case '/api/services':
       json(response, 200, services);
       break;

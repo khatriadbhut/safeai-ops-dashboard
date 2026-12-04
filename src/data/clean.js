@@ -69,7 +69,13 @@ function issueReporter(issues) {
       date: isIsoDate(record?.date) ? record.date : null,
       service: typeof record?.service === 'string' ? record.service.trim().toLowerCase() || null : null,
       message,
-      action,
+      action: kind === 'duplicate' ? 'Counted once.'
+        : kind === 'missing-day' ? 'Left blank, not filled in.'
+        : kind.endsWith('p95') ? 'Excluded from latency.' : 'Left out of totals.',
+      cell: {
+        service: typeof record?.service === 'string' ? record.service.trim().toLowerCase() || null : null,
+        date: isIsoDate(record?.date) ? record.date : null,
+      },
     };
     issues.push(issue);
     return issue;
@@ -134,6 +140,7 @@ function explainConflicts(conflicts, rows) {
   for (const { record, issue } of conflicts) {
     const closest = closestService(record, rows);
     if (closest) {
+      issue.cell.service = closest;
       issue.message += ` It is probably ${closest}: its requests, latency and cost most resemble that service, which has no row that day.`;
     } else {
       issue.message += ' No other service with a missing row that day has a usable profile.';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { cleanRecords } from '../src/data/clean.js';
 import { addDays } from '../src/data/dates.js';
-import { dataRange, listServices, overview, selectRows, summarise, weekOverWeek } from '../src/data/metrics.js';
+import { dataRange, listServices, overview, selectRows, summarise, weekOverWeek, baseline, view } from '../src/data/metrics.js';
 
 function history(makeValues = () => ({}), length = 14) {
   return Array.from({ length }, (_, index) => ({
@@ -51,15 +51,15 @@ test('usage search is case-insensitive over service and region and intersects fi
   assert.equal(selectRows(rows, { service: 'beta' }).length, 0);
 });
 
-test('D5: a degrading service is worse, with plain-language reasons and onset', () => {
+test('D5: a degrading service is worse, with structured reasons and onset', () => {
   const rows = history((index) => index < 7 ? {} : { errors: 30, p95_ms: 200 });
   const [trend] = weekOverWeek(rows);
   assert.equal(trend.status, 'worse');
   assert.equal(trend.asOf, '2024-01-14');
-  assert.equal(trend.since, '2024-01-14');
+  assert.equal(trend.onset, '2024-01-08');
+  assert.equal('since' in trend, false);
   assert.equal(trend.reasons.length, 2);
-  assert.match(trend.reasons[0], /Error rate rose/);
-  assert.match(trend.reasons[1], /latency rose/);
+  assert.deepEqual(trend.reasons, [{ metric: 'errorRate', before: .01, after: .03 }, { metric: 'p95Ms', before: 100, after: 200 }]);
   assert.deepEqual(trend.current.range, { from: '2024-01-08', to: '2024-01-14' });
   assert.deepEqual(trend.previous.range, { from: '2024-01-01', to: '2024-01-07' });
 });
@@ -67,7 +67,7 @@ test('D5: a degrading service is worse, with plain-language reasons and onset', 
 test('D5: a stable-but-slow service is steady', () => {
   const [trend] = weekOverWeek(history(() => ({ p95_ms: 1100 })));
   assert.equal(trend.status, 'steady');
-  assert.equal(trend.since, null);
+  assert.equal(trend.onset, null);
 });
 
 test('R6: full-week comparisons do not flag weekend traffic dips', () => {
@@ -99,31 +99,33 @@ test('D5: each indicator requires both its relative and absolute threshold', () 
 test('D5: better reverses the same thresholds, while worse takes priority for mixed indicators', () => {
   const [better] = weekOverWeek(history((index) => index < 7 ? { errors: 30, p95_ms: 200 } : {}));
   assert.equal(better.status, 'better');
-  assert.equal(better.since, null);
-  assert.match(better.reasons[0], /fell/);
+  assert.equal(better.onset, null);
+  assert.deepEqual(better.reasons[0], { metric: 'errorRate', before: .03, after: .01 });
   const [mixed] = weekOverWeek(history((index) => index < 7 ? { errors: 30 } : { p95_ms: 200 }));
   assert.equal(mixed.status, 'worse');
 });
 
-test('missing dates explain insufficient coverage; null latency can still permit error detection', () => {
+test('D22: missing dates retain comparisons and report coverage; null latency can still permit error detection', () => {
   const rows = history((index) => index < 7 ? {} : { errors: 30, p95_ms: 200 });
   const [incomplete] = weekOverWeek(rows.filter((_, index) => index !== 3));
-  assert.equal(incomplete.status, 'steady');
+  assert.equal(incomplete.status, 'worse');
+  assert.equal(incomplete.insufficient, false);
   assert.equal(incomplete.previous.days, 6);
-  assert.match(incomplete.reasons[0], /not two complete/);
+  assert.equal(incomplete.previous.expectedDays, 7);
+  assert.equal(incomplete.current.expectedDays, 7);
   const [noLatency] = weekOverWeek(rows.map((entry) => ({ ...entry, p95_ms: null })));
   assert.equal(noLatency.status, 'worse');
   assert.equal(noLatency.reasons.length, 1);
 });
 
-test('since tracks a continuous run and resets when a comparison is no longer worse', () => {
+test('D23: onset tracks the daily unbroken run independently of the rolling detector', () => {
   const rows = history((index) => ({ errors: index >= 15 ? 50 : 10 }), 21);
   const before = structuredClone(rows);
-  assert.equal(weekOverWeek(rows)[0].since, '2024-01-16');
+  assert.equal(weekOverWeek(rows)[0].onset, '2024-01-16');
   assert.equal(weekOverWeek(rows, { asOf: '2024-01-15' })[0].status, 'steady');
   const twoRuns = history((index) => ({ errors: index >= 30 || (index >= 14 && index < 21) ? 50 : 10 }), 35);
   assert.equal(weekOverWeek(twoRuns, { asOf: '2024-02-02' })[0].status, 'steady');
-  assert.equal(weekOverWeek(twoRuns)[0].since, '2024-02-03');
+  assert.equal(weekOverWeek(twoRuns)[0].onset, '2024-01-31');
   assert.deepEqual(rows, before);
 });
 
@@ -142,8 +144,151 @@ test('real file: search is worse and no other service is worse', async () => {
   const trends = weekOverWeek(rows);
   assert.equal(trends.length, 8);
   assert.deepEqual(trends.filter((trend) => trend.status === 'worse').map((trend) => trend.service), ['search']);
-  assert.equal(trends.find((trend) => trend.service === 'search').since, '2026-10-23');
+  assert.equal(trends.find((trend) => trend.service === 'search').onset, '2026-10-21');
   assert.equal(trends.find((trend) => trend.service === 'reports').status, 'steady');
   assert.equal(trends.find((trend) => trend.service === 'web-gateway').previous.days, 6);
   assert.ok(trends.every((trend) => trend.asOf === '2026-10-30'));
+});
+
+
+test('D22: four available days suffice; three in either window are insufficient', () => {
+  const rows = history((i) => i < 7 ? {} : { errors: 40, p95_ms: 240 });
+  for (const window of ['current', 'previous']) {
+    const sparse = rows.filter((_, i) => window === 'current' ? i < 11 : i >= 3);
+    assert.equal(weekOverWeek(sparse, { asOf: '2024-01-14' })[0].status, 'worse');
+    const fewer = sparse.filter((row) => row.date !== (window === 'current' ? '2024-01-11' : '2024-01-04'));
+    const [trend] = weekOverWeek(fewer, { asOf: '2024-01-14' });
+    assert.equal(trend.insufficient, true);
+    assert.equal(trend.status, 'insufficient');
+    assert.deepEqual(trend.reasons, []);
+    assert.equal(trend[window].days, 3);
+    assert.equal(trend[window].expectedDays, 7);
+  }
+});
+
+test('D22: rates and p95 use available data, costs compare as daily averages', () => {
+  const rows = history((i) => ({ requests: i === 13 ? 3000 : 1000, errors: i === 13 ? 90 : 10,
+    p95_ms: i === 13 ? 300 : 100 })).filter((_, i) => i !== 8);
+  const [trend] = weekOverWeek(rows);
+  assert.equal(trend.current.days, 6);
+  assert.equal(trend.current.totals.errorRate, 140 / 8000);
+  assert.equal(trend.current.totals.p95Ms, 175);
+  assert.equal(trend.current.totals.costUsd, 60);
+  assert.equal(trend.previous.totals.costUsd, 70);
+  assert.equal(trend.current.costPerDay, trend.previous.costPerDay);
+});
+
+test('D23: onset requires ratio AND absolute threshold and resets at gaps or a normal day', () => {
+  for (const metric of ['errors', 'p95_ms']) {
+    const initial = metric === 'errors' ? { errors: 0, p95_ms: 100 } : { errors: 0, p95_ms: 100 };
+    const ratioOnly = metric === 'errors' ? { errors: 1 } : { p95_ms: 140 };
+    const abnormal = metric === 'errors' ? { errors: 4 } : { p95_ms: 240 };
+    const rows = history((i) => ({ ...initial, ...(i >= 21 ? abnormal : i >= 14 ? ratioOnly : {}) }), 28);
+    assert.equal(weekOverWeek(rows)[0].onset, '2024-01-22');
+    const gap = rows.filter((_, i) => i !== 24);
+    assert.equal(weekOverWeek(gap)[0].onset, '2024-01-26');
+    const normal = rows.map((row, i) => i === 24 ? { ...row, ...initial } : row);
+    assert.equal(weekOverWeek(normal)[0].onset, '2024-01-26');
+    assert.equal(weekOverWeek(rows.filter((_, i) => i !== 27), { asOf: '2024-01-28' })[0].onset, null);
+  }
+});
+
+test('D15: baseline is a median of daily metrics in the first fourteen calendar days', () => {
+  const rows = history((i) => ({ errors: i < 7 ? 0 : 20, p95_ms: i === 0 ? null : 100 + i, cost_usd: i === 1 ? null : 10 }), 30);
+  assert.deepEqual(baseline(rows), { errorRate: .01, p95Ms: 107, costUsd: 10 });
+  assert.deepEqual(baseline([]), { errorRate: null, p95Ms: null, costUsd: null });
+});
+
+test('D25: scoped totals, previous windows, full null-filled histories and immutable global alerts', async () => {
+  const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
+  const { rows, issues } = cleanRecords(raw);
+  const before = structuredClone(rows);
+  const all = view(rows, issues);
+  assert.deepEqual(all.period, { from: '2026-10-24', to: '2026-10-30', days: 7 });
+  assert.deepEqual(all.previous, { from: '2026-10-17', to: '2026-10-23', days: 7 });
+  assert.equal(all.summary.needAction, 1);
+  const filtered = view(rows, issues, { q: 'WEB-GATE', from: '2026-10-17', to: '2026-10-23' });
+  assert.equal(filtered.summary.servicesInView, 1);
+  assert.equal(filtered.summary.needAction, 0);
+  assert.deepEqual(filtered.alerts, all.alerts);
+  assert.equal(filtered.alerts[0].onset, '2026-10-21');
+  assert.equal(filtered.services[0].days.length, 30);
+  assert.deepEqual(filtered.services[0].days[18], { date: '2026-10-19', requests: null, errors: null,
+    errorRate: null, p95Ms: null, costUsd: null });
+  assert.deepEqual(filtered.summary.coverage, [{ service: 'web-gateway', days: 6, expectedDays: 7 }]);
+  assert.equal(filtered.summary.costPerDay, filtered.summary.costUsd / 6);
+  assert.equal(filtered.services[0].period.costPerDay, filtered.summary.costPerDay);
+  assert.equal(filtered.issues.length, 6);
+  const early = view(rows, issues, { from: '2026-10-01', to: '2026-10-07' });
+  assert.equal(early.previous, null);
+  assert.equal(early.summary.needAction, 0);
+  assert.ok(early.services.every((service) => service.status === 'insufficient'));
+  assert.deepEqual(early.alerts, all.alerts);
+  assert.equal(early.summary.previousErrorRate, null);
+  assert.equal(early.summary.previousCostPerDay, null);
+  assert.ok(early.services.every((service) => service.previous === null));
+  const none = view(rows, issues, { q: 'absent' });
+  assert.equal(none.summary.servicesInView, 0);
+  assert.equal(none.summary.errorRate, null);
+  assert.equal(none.summary.costUsd, 0);
+  assert.equal(none.summary.costPerDay, 0);
+  assert.deepEqual(none.alerts, all.alerts);
+  assert.deepEqual(rows, before);
+});
+
+test('D25: fleet daily cost sums per-service averages and excludes null costs from denominators', () => {
+  const alpha = history((i) => ({ cost_usd: i === 20 ? null : 10 }), 28).filter((_, i) => i !== 18);
+  const beta = history(() => ({ service: 'beta', cost_usd: 20 }), 28);
+  const result = view([...alpha, ...beta], [], { from: '2024-01-15', to: '2024-01-21' });
+  assert.equal(result.summary.costUsd, 190);
+  assert.equal(result.summary.costPerDay, 30);
+  assert.equal(result.summary.previousCostPerDay, 30);
+});
+
+
+test('D25: action counts and service status follow the selected period; latest alerts stay anchored', () => {
+  const rows = history((i) => ({ errors: i >= 21 ? 50 : 10 }), 28);
+  const latest = view(rows, []);
+  const earlier = view(rows, [], { from: '2024-01-15', to: '2024-01-21' });
+  assert.equal(latest.summary.needAction, 1);
+  assert.equal(latest.services[0].status, 'worse');
+  assert.equal(earlier.summary.needAction, 0);
+  assert.equal(earlier.services[0].status, 'steady');
+  assert.equal(earlier.services[0].onset, null);
+  assert.deepEqual(earlier.alerts, latest.alerts);
+});
+
+test('short selections expose insufficient assessment instead of a steady fleet', () => {
+  const rows = history(() => ({}), 28);
+  for (const length of [1, 2, 3]) {
+    const result = view(rows, [], { from: addDays('2024-01-28', 1 - length), to: '2024-01-28' });
+    assert.equal(result.services[0].status, 'insufficient');
+    assert.equal(result.summary.assessedServices, 0);
+    assert.equal(result.summary.insufficientServices, 1);
+  }
+  const enough = view(rows, [], { from: '2024-01-25', to: '2024-01-28' });
+  assert.equal(enough.summary.assessedServices, 1);
+  assert.equal(enough.summary.insufficientServices, 0);
+  assert.equal(enough.services[0].status, 'steady');
+});
+
+test('unavailable service costs never turn into zero or apparent fleet savings', async () => {
+  const raw = JSON.parse(await readFile(new URL('../data/service-usage.json', import.meta.url), 'utf8'));
+  const { rows, issues } = cleanRecords(raw);
+  const unknownCost = view(rows, issues, { from: '2026-10-09', to: '2026-10-09' });
+  assert.equal(unknownCost.summary.costComparisonServices, 7);
+  assert.equal(unknownCost.summary.costComparisonComplete, false);
+  assert.equal(unknownCost.summary.costPerDay, null);
+  assert.ok(unknownCost.summary.previousCostPerDay > 0);
+  const missingDay = view(rows, issues, { q: 'web-gateway', from: '2026-10-19', to: '2026-10-19' });
+  assert.equal(missingDay.services[0].period.costUsd, null);
+  assert.equal(missingDay.summary.costUsd, null);
+  assert.equal(missingDay.summary.costPerDay, null);
+  assert.equal(missingDay.summary.costComparisonComplete, false);
+  const previousMissing = view(rows, issues, { from: '2026-10-10', to: '2026-10-10' });
+  assert.equal(previousMissing.summary.previousCostPerDay, null);
+  assert.equal(previousMissing.summary.costComparisonComplete, false);
+  const validZero = view(history(() => ({ cost_usd: 0 }), 28), []);
+  assert.equal(validZero.summary.costPerDay, 0);
+  assert.equal(validZero.summary.costComparisonComplete, true);
 });
