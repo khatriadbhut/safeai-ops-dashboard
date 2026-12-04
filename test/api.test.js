@@ -195,6 +195,11 @@ test('D25: view defaults, latest global alerts and complete service histories', 
     assert.equal(typeof reason.after, 'number');
   }
   assert.ok(body.services.every((service) => service.days.length === 30));
+  for (const service of body.ringServices) {
+    for (const window of [service.period, service.previous]) {
+      assert.equal(window.requestsPerDay, Number((window.requests / window.observedDays).toFixed(2)));
+    }
+  }
   const filtered = (await get('/api/view?q=EU-WEST&from=2026-10-01&to=2026-10-07')).body;
   assert.equal(filtered.summary.servicesInView, 1);
   assert.equal(filtered.services[0].service, 'reports');
@@ -318,4 +323,24 @@ test('D45: a missing cost stays a metric-specific note', async () => {
   assert.deepEqual(body.summary.comparisonNotes, [{
     service: 'search', date: '2026-10-09', metric: 'costPerDay', observed: 6, expected: 7,
   }]);
+});
+
+test('v4: daily series and metric rankings retain error-rate precision through JSON', async () => {
+  const response = await fetch(`${base}/api/view`);
+  const data = await response.json();
+  assert.equal(data.days.length, 30);
+  assert.equal(data.days[18].costPerDay, null);
+  assert.deepEqual(data.summary.changes.costPerDay, { direction: 'up', percent: 2 });
+  for (const metric of ['errorRate', 'p95Ms', 'costPerDay']) {
+    const rows = data.ranking[metric];
+    assert.equal(rows.length, 8);
+    for (let index = 1; index < rows.length; index += 1) assert.ok(rows[index - 1].value >= rows[index].value);
+    for (const row of rows) {
+      assert.equal(row.value, data.services.find((entry) => entry.service === row.service).period[metric]);
+      assert.ok(row.proportion >= 0 && row.proportion <= 1);
+    }
+  }
+  const selected = await (await fetch(`${base}/api/view?service=search`)).json();
+  assert.equal(selected.days[8].costPerDay, null);
+  assert.equal(selected.ranking.errorRate[0].value, selected.services[0].period.errorRate);
 });

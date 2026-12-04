@@ -203,6 +203,7 @@ function periodMetrics(history, period, service) {
   const totals = summarise(selected);
   return {
     ...totals, costUsd: selected.length ? totals.costUsd : null,
+    requestsPerDay: observedDays ? totals.requests / observedDays : null,
     costPerDay: costPerDay(selected), days: observedDays, observedDays, expectedDays: period.days,
     observations, missing: missingObservations(history, period, service),
     complete: Object.fromEntries(Object.entries(observations).map(([metric, count]) => [metric, count === period.days])),
@@ -296,6 +297,11 @@ export function fleetSummary(rows, services, windows) {
     service.period.costPerDay !== null && service.previous.costPerDay !== null).length : 0;
   return {
     ...period, period, previous, crossed: crossedThresholds(period, previous), comparisonCoverage,
+    changes: Object.fromEntries(['errorRate', 'p95Ms', 'costPerDay'].map((metric) => [metric, {
+      direction: !previous || period[metric] === null || previous[metric] === null ? null :
+        period[metric] > previous[metric] ? 'up' : period[metric] < previous[metric] ? 'down' : 'flat',
+      percent: !previous || period[metric] === null || !previous[metric] ? null : Math.round((period[metric] / previous[metric] - 1) * 100),
+    }])),
     comparisonNotes: comparisonNotes(services, windows.previous),
     previousErrorRate: previous?.errorRate ?? null, previousP95Ms: previous?.p95Ms ?? null,
     previousCostUsd: previous?.costUsd ?? null, previousCostPerDay: previous?.costPerDay ?? null,
@@ -312,6 +318,28 @@ function latestHeadline(services) {
   const worse = services.filter((service) => service.latestStatus === 'worse');
   return { kind: !services.length ? 'nomatch' : worse.length ? 'worse' : 'steady',
     services: (worse.length ? worse : services).map((service) => service.service) };
+}
+
+/** Daily fleet aggregation and ranking geometry are data rules, supplied to the renderer. */
+function analytics(scope, services, dates) {
+  const metrics = ['errorRate', 'p95Ms', 'costPerDay'];
+  const days = dates.map((date, index) => {
+    const rows = scope.filter((row) => row.date === date);
+    const totals = summarise(rows);
+    return { date, errorRate: totals.errorRate, p95Ms: totals.p95Ms,
+      costPerDay: services.length && rows.length === services.length && rows.every((row) => row.cost_usd !== null)
+        ? totals.costUsd : null,
+      pastThreshold: Object.fromEntries(metrics.map((metric) => [metric,
+        services.some((service) => service.latestStatus === 'worse' && service.days[index].pastThreshold[metric])])),
+    };
+  });
+  const ranking = Object.fromEntries(metrics.map((metric) => {
+    const sorted = [...services].sort((a, b) => (b.period[metric] ?? -Infinity) - (a.period[metric] ?? -Infinity) || a.service.localeCompare(b.service));
+    const maximum = Math.max(0, ...sorted.map((entry) => entry.period[metric] ?? 0));
+    return [metric, sorted.map((entry) => ({ service: entry.service, metric, value: entry.period[metric],
+      proportion: maximum ? (entry.period[metric] ?? 0) / maximum : 0, needsAction: entry.latestStatus === 'worse' }))];
+  }));
+  return { days, ranking };
 }
 
 /** One response provides scoped metrics and all ring segments, without browser data rules. */
@@ -332,5 +360,6 @@ export function view(rows, issues, { q = '', service, from, to } = {}) {
     order: [...ringServices].sort((a, b) => Number(b.latestStatus === 'worse') - Number(a.latestStatus === 'worse') ||
       a.service.localeCompare(b.service)).map((entry) => entry.service),
     inView, ringServices, services, summary: fleetSummary(scope, services, windows), issues,
+    ...analytics(scope, services, dates),
   };
 }

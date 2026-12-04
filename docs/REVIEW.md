@@ -1,35 +1,49 @@
-# Review and verification — final revision (D45)
+# Review and verification — UX v4
 
-Updated 5 December 2026 with Node 22.22.3. This revision implements the accepted findings in D36 and D42–D45.
+Updated 5 December 2026. This revision implements docs/UX.md v4 and D47–D52 (including the day-picker updates received during implementation).
 
 ## Automated checks
 
-`npm test`: **112 passed, zero failed, zero skipped** (76 top-level tests, including nested data/HTTP cases). The suite requires no test dependencies.
+`npm test`: **117 passed, zero failed, zero skipped** (81 top-level tests, including nested data/HTTP cases). The HTTP tests require permission to bind a loopback socket outside the Builder's restricted sandbox. No dependencies were added.
 
-Coverage includes immutable cleaning, duplicate/conflicting records, unknown versus zero costs, available-day comparisons, the four-day assessment minimum, weighted daily p95, daily median onset, exact service ∩ search, inclusive dates, static-file boundaries and the `/api/view` contract. Frontend tests cover formatting, URL/history state, chart geometry and stale-response protection even when transport ignores abort.
+Existing cleaning, metric, API, state/history and request-ordering regressions remain. V4 adds weighted fleet daily-series checks, null spend gaps, independent per-metric ranking order and bar proportions, scoped daily threshold flags, JSON error-rate precision and reversed bottom label paths. The browser only formats server metrics; geometry and inclusive range snapping remain pure frontend functions.
 
-D45 adds API and frontend regressions for the default web-gateway gap, auth-api during 15–21 Oct and missing spend. Notes carry `{service, date, metric|null, observed, expected}`. A missing row produces one metric-neutral record; a missing value names only the affected metric and uses that window's observation count. Reset tests cover synchronous state publication, the dataset's last seven days, short datasets and year boundaries.
-
-The accepted fixture remains 239 of 241 rows, six issues, 44,229,319 requests, 167,518 errors and $16,713.25 reported spend. The supplied source data is unchanged.
+The supplied source data is unchanged: 239 accepted rows from 241, six issues. Existing API routes and metric semantics remain; `/api/view` adds daily analytics and per-metric rankings.
 
 ## Browser verification
 
-`npm run check:ui`: **13/13 groups passed before this final revision**, run by the Lead on macOS, Chromium headless, as recorded in D45. Browser checks have run; the earlier claim that none ran is obsolete.
+**V4 browser checks and screenshots remain unverified.** This follow-up attempted `npm run check:ui`,
+but the sandbox denied binding its local server (`listen EPERM`); the escalation request failed.
+The in-app browser connection also failed during setup. Previous v3 results (D46: 14/14) do not
+certify this rebuild or the responsive fix.
 
-The current script contains **14 groups**. D45 adds a Reset group that holds the API response, checks that the band already matches the default geometry and dates, then releases the response and checks the band again. The responsive coverage group also checks auth-api's metric-specific note during 15–21 Oct alongside the default web-gateway note. These added assertions await the Lead's run outside the Builder sandbox; a 14/14 result is not claimed here.
+The rewritten `npm run check:ui` contains 12 groups covering:
 
-The checks cover headline and ring order/values, switching services in one click, filtering, metric/history restoration, persistent keyboard range focus, response ordering, short chips and shared coverage notes, stacked number rows below 520 px, intact reason pairs, tooltip placement, no-match recovery, six footer issues, overflow and console output. Layout checks include 320/360/375/519/520/960/1440 px; screenshot checks cover desktop/mobile in light/dark. Screenshots are written to `.codex-runs/shots/`.
+- Default headline, aligned before/after rows, card values, eight API-ordered arcs, reversed bottom label paths and hover disc values.
+- Ring selection and arrow/Enter navigation, one-click service switching and Show all.
+- Metric-card switching, descending ranking values, row selection and URL/history restoration.
+- Slash/Escape shortcuts, region filters, exact-name selection and no-match recovery.
+- Period presets, comparison title, Escape/outside dismissal and focus return to the pill.
+- Keyboard slider movement/resizing under delayed responses, original-node focus retention and instant Reset across all three charts.
+- Pointer dragging on every mini chart, exactly 30 day dots per card with every selected dot bright (including hollow missing values), edge handles, hover guide, focus ring and daily tooltips.
+- All six issues, metric-aware comparison coverage and no coverage text on cards.
+- Out-of-order responses, invalid-date Reset and failed-fetch Retry.
+- Forbidden visible copy, a single needs-action count, one white action button and tinted text chips.
+- Type weights, dark-only glass, two static blobs (also under reduced motion), overflow at 320/375/1024/1440 across default/selected/steady/no-match/month states, and desktop/mobile screenshots.
+- Unexpected console warnings/errors and uncaught exceptions.
 
-Playwright remains optional for ordinary runs. If it cannot be resolved, the script prints the documented SKIPPED setup message and exits successfully; launch or assertion failures exit nonzero. A skipped run does not count as browser sign-off.
+Screenshots are written to `.codex-runs/shots/desktop.png` and `mobile.png`. Playwright remains optional: the script reports SKIPPED when unavailable; a skip is not browser sign-off. Launch/assertion failures exit nonzero.
 
-## Review resolutions
+## Implementation notes
 
-| Decision | Final behavior |
-| --- | --- |
-| D36 | Chart SVG/slider and controls retain their nodes; range changes move immediately and debounce requests. The server supplies comparisons, coverage and thresholds. Cleaning uses one issue-action map. Named metric helpers share `THRESHOLDS`; `/api/overview` is removed. ES modules separate state, transport and rendering; the favicon is inline. |
-| D42 | Selection keeps all services available for one-click switching; typed filters dim unmatched services. Tooltips use the farther vertical edge. Reason values keep their units together. No-match has its own scope, unavailable values, no chips and an empty chart. |
-| D43 | Chips show only the change. One visible ◆ coverage line beneath the numbers explains gaps, with no hover required. This supersedes D42's intermediate gap text in chips. |
-| D44 | Below 520 px metric tabs stack as full-width rows with fitting values/chips, a selected left rule and four-arrow keyboard navigation. Wider layouts use aligned columns. |
-| D45 | Missing-value notes name p95 or spend; missing rows say “no data”. The browser formats server records. Reset resolves defaults from `dataRange`, so the band moves before the response arrives. README and this review describe the final behavior and attribute browser results to the Lead. |
+`state.js` remains the sole URL/filter/metric/range owner; `api.js` retains abort plus request-ID ordering. Ring controls, cards and each SVG slider stay mounted through refreshes. Pointer drags request after release; keyboard and preset changes debounce 150 ms. Reset updates the period pill and every band before the response arrives. Refresh keeps existing content visible.
 
-Manual screen-reader and physical-device touch verification remain outside the automated checks. No commit or push was made for this revision.
+`cards.js`, `ranking.js` and `popovers.js` replace the old numbers, shared chart and footer modules; their dead files and CSS are removed. All data is rendered with DOM constructors/textContent. Glass includes both backdrop-filter prefixes and the specified unsupported fallback. D51 supersedes D52's earlier drift direction: two static blobs (violet 16%, blue 12%, blur 120 px), with an action tint inside the violet blob. Reduced motion retains this static atmosphere. Issue details use separate lines; chips have a small corner radius and no border. Invalid-date errors offer one Reset dates button; other errors offer Retry. No web fonts, runtime dependencies, commits or pushes were added.
+
+Responsive changes give grid children and chart containers `min-width: 0` and fluid SVG widths.
+At 1024 px, each metric card has about 178 px of content width; the 40 px number token is used
+on narrow desktops to accommodate latency values without wrapping. Picker handle hit areas stay
+within the chart bounds. The UI check now reports offending elements and their bounding/scroll widths
+to distinguish page overflow from content overflow. Browser confirmation remains pending as above.
+
+Manual screen-reader and physical-device touch verification remain outside the automated checks.

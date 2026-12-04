@@ -31,7 +31,7 @@ const CONTENT_TYPES = {
 
 function roundResponse(key, value) {
   if (typeof value !== 'number' || Number.isInteger(value)) return value;
-  const places = ['errorRate', 'previousErrorRate'].includes(key) || (['before', 'after'].includes(key) && this.metric === 'errorRate') ? 8 : 2;
+  const places = ['errorRate', 'previousErrorRate'].includes(key) || (['before', 'after', 'value'].includes(key) && this.metric === 'errorRate') ? 8 : 2;
   return Number(value.toFixed(places));
 }
 

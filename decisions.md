@@ -329,3 +329,67 @@ Fix 4 fixed all D45 app findings (112 tests). The two rounds after it changed on
 browser check, which Codex couldn't run in its sandbox: it handled an already-aborted route, then
 waited for `/api/view` while the app requests `/api/view?`. Final: npm test 112/112, check:ui 14/14,
 run by the Lead on macOS (Chromium headless). No further rounds unless a check fails.
+
+## D47. UI v4: liquid glass on black (Owner direction, Lead spec in docs/UX.md)
+Owner gave a liquid-glass health dashboard as the reference: keep its glass panels, ring + frosted
+disc and bottom-left sentence; swap the flowers for gradient glows on black; cut the text;
+analytics only where needed. Lead: 2×2 glass cards (error rate, p95, spend/day, and a "Worst first"
+ranking, which is the comparison the ring can't do and replaces v3's tangled all-services chart);
+ring = thin glowing arcs with curved names, values only in the disc on hover/selection; period
+and the 6 data issues move into top-bar pills, so cards carry no coverage text.
+
+## D48. Type: light system font, no web font (Lead)
+Owner called the v3 headline congested and the font poor. The cause was weight 600 + -0.02em tracking
++ a dotted run-on line. Fix: system display font at 300 for numbers/headlines, normal tracking,
+and the brief split into aligned label/value rows. A self-hosted web font was rejected: it adds a
+download and a licence to track for no measured gain; SF Pro / Segoe light already matches the reference.
+
+## D49. Day dots show the dates are pickable (Owner spotted, Lead spec)
+Owner: you only find out the dates are selectable by clicking. Fix without hint text: 30 day dots
+under each card chart (bright inside the period, dim outside, hollow for a missing day), handle
+pills on the period edges, a hover dot + guide, and col-resize near handles. It shows the
+discreteness and the current selection at once, in the reference's own dot vocabulary.
+
+## D50. Anti-slop list added to the spec (Owner asked, Lead audited v3)
+Found in v3 beyond the font: instruction captions, triple-stated "1 needs action", jargon labels
+("p95 · daily mean"), "·" chains, filler wording ("6 data issues handled"), pill overload risk in v4's top
+bar, and glow overuse risk. All ten rules are in UX.md §7 and are checked by the Lead on every screen.
+
+## D51. Gradients are contrast, not art (Owner)
+Two static blobs only (violet 16%, blue 12%, blur 120 px); no cyan, no mesh, no drift. They exist so
+the glass has something to refract. Greyscale test: the frame still reads as black.
+
+## D52. V4 analytics and persistent controls (Builder)
+Keep the existing endpoints and metric semantics. Add `/api/view.days` for the scoped fleet daily
+series and `ranking` arrays for each metric, sorted descending with nulls last and alphabetical ties;
+the server supplies values, bar proportions, chip directions/percentages and latest-action flags.
+Rates and p95 use the existing weighted aggregation. Daily fleet spend is null if any scoped service lacks that day's cost, so a
+missing row/value cannot draw false savings. Period spend retains D27's per-service observed-day
+averages. Fleet daily red flags identify days when a latest-action service exceeds its D5 baseline
+threshold; spend stays neutral. Preserve error-rate precision when serialising ranking values.
+
+Replace v3's shared chart/numbers/footer with persistent card charts, a ranking module and top-bar
+popovers. State remains owned by state.js; api.js ordering is unchanged. Drag previews update all
+bands immediately and request after release; keyboard/preset changes debounce 150 ms. Reset resolves
+from dataset bounds synchronously. Metric changes use the already supplied response. Popovers close
+on Escape/outside click and return focus to their pill. Section-specific type values take precedence
+over general tokens; D50's anti-slop rules supersede
+the older pill-chip and chained issue-line examples.
+Browser verification and screenshots for v4 belong to the Lead; Builder runs the dependency-free suite.
+
+D49–D51 and the day-picker/anti-slop additions arrived during implementation. Include the 30 day
+dots, hollow missing values, edge handles, hover guide and slider focus ring. D51's static two-blob
+spec supersedes D52's earlier drift direction: violet 16% and blue 12%, both blurred 120 px,
+with no third blob or animation. Tint the violet centre toward red at 10% when action is needed.
+Keep the two static blobs under reduced motion. No cyan; glow is reserved for action arcs/red end dots.
+
+## D53. v4.1: bigger ring targets, full numbers in the disc, warm gradient (Owner feedback, Lead spec)
+Owner: selection targets too narrow; show other data; a golden/amber gradient was expected. Segments
+24 px with an 80 px-deep invisible hit sector; the disc shows all three metrics + requests/day with their
+"was" values on hover/selection; the blue blob becomes golden amber (14%), violet stays. Lead's reading
+of "golden or amber gradient" = the background glow; to be confirmed by the owner on the screenshot.
+
+## D54. Ring gaps must account for round caps (Lead)
+24 px round caps extend 12 px past each segment end, which closed the 4° gaps (the ring read as one
+band with dark nubs). Gap is now computed: visible gap 8 px → angle = (stroke + 8) / r radians.
+Also fixed: negative <rect> widths in the mini charts (console errors) when the band has no width yet.

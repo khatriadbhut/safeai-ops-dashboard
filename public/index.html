@@ -3,26 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <meta name="description" content="Thirty days of service operations: what needs attention, since when, and why.">
-  <title>Service operations / Morning view</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%236b6b70' stroke-width='6' stroke-dasharray='7 3'%3E%3Ccircle cx='16' cy='16' r='12'/%3E%3C/g%3E%3C/svg%3E">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Service health, daily trends, and what needs attention today.">
+  <title>Morning view / Service operations</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23555560' stroke-width='2'/%3E%3Cpath d='M16 4 A12 12 0 0 1 28 16' fill='none' stroke='%239db4ff' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-  <div class="container">
+  <div class="frame">
+    <div class="atmosphere" aria-hidden="true"><div class="blob violet"></div><div class="blob golden-amber"></div></div>
     <header class="topbar">
-      <div class="title">Service operations<span> / Morning view</span></div>
-      <div class="find"><input id="find" type="search" aria-label="Find a service or region" placeholder="Find a service or region" autocomplete="off"><kbd id="key-hint">/</kbd><button id="clear" type="button" aria-label="Clear filter" hidden>×</button></div>
+      <div class="title"><svg id="loader" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2"/><path d="M10 2 A8 8 0 0 1 18 10" fill="none" stroke="#9db4ff" stroke-width="2"/></svg><span>Morning view</span><span class="muted" id="as-of"></span></div>
+      <div class="find glass"><input id="find" type="search" aria-label="Find a service or region" placeholder="Find a service or region" autocomplete="off"><kbd id="key-hint">/</kbd><button id="clear" type="button" aria-label="Clear filter" hidden>×</button></div>
+      <div class="popover-wrap"><button id="period-pill" class="pill glass" type="button" aria-expanded="false" aria-controls="period-panel">— ▾</button><div id="period-panel" class="popover glass" hidden><button type="button" data-days="7">Last 7 days</button><button type="button" data-days="14">Last 14 days</button><button type="button" data-days="all">Whole month</button><button type="button" data-days="reset">Reset</button></div></div>
+      <div class="popover-wrap data-wrap"><button id="data-pill" class="pill glass" type="button" aria-label="Data issues" aria-expanded="false" aria-controls="data-panel"><span class="amber">◆</span> <span id="issue-count">0</span><span id="coverage-dot" class="coverage-dot" hidden></span></button><div id="data-panel" class="popover glass" hidden><div id="coverage"></div><div id="issues"></div></div></div>
     </header>
     <main class="workspace">
       <section id="brief" class="brief" aria-live="polite"></section>
       <section id="ring" class="ring" aria-label="Service status and selection"></section>
-      <div id="numbers" class="numbers"><div class="metric-tabs" role="tablist" aria-label="Metric"></div><p class="comparison-note" hidden></p></div>
-      <section id="chart-section" class="chart-section" aria-label="Daily trend"><div id="chart" class="chart"></div><p class="chart-hint">Drag the shaded range to change the period.</p></section>
+      <div id="cards" class="cards"></div>
     </main>
-    <footer id="footer"></footer>
   </div>
 </body>
 </html>

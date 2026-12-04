@@ -1,236 +1,168 @@
-# UX spec v3 (final): the morning page
+# UX spec v4 (final): liquid glass on black
 
-One person, one question: **"Does anything need me today, and why?"**
-Ten minutes. On most mornings the answer is "no", and the page says so in one line.
+Same job as v3 ("Does anything need me today, and why?"), same data and API. v4 restyles the page after
+the owner's reference (a liquid-glass health dashboard): black backdrop, soft "agentic" gradients
+where the reference had flowers, frosted-glass panels, thin type, and far less text. v3 is in git.
 
-v1 (service × day matrix) and v2 (big service ring) are in git history. D30 records what v3 keeps
-from each and why. This file is the build contract: every size, colour and behaviour below is meant
-literally. Where it's silent, choose the quieter option.
+## Rules
+1. Minimal text: each panel has a title (≤3 words), one big number, one short chip. Detail lives
+   in hover/focus and in the expanded state, never as paragraphs.
+2. Only necessary analytics: error rate, p95, spend per day, and a worst-first ranking. Nothing else.
+3. Colour: black + glass greys. Gradients are atmosphere only (behind the glass). Red/orange means
+   "act" and appears only on services past D5's thresholds. Amber means data notes.
+4. Dark only (`color-scheme: dark`). Text contrast ≥ 4.5:1 on the glass.
 
----
+## Tokens
+- Page bg #050507. Frame bg #0a0a0f.
+- Gradients: **two** soft blobs only, there to give the glass something to refract, not to be
+  looked at. Violet #6d5dfc at 16% opacity behind the ring (420 px, blur 120px); blue #2f6bff at 12%
+  behind the cards' top-right (360 px, blur 120px). When a service needs action, the violet blob's
+  centre tints toward #ff5a3c at 10%. No cyan, no multi-colour mesh, no animation (static). Test:
+  on a greyscale screenshot the blobs must be barely visible; the frame must still read as black.
+- Glass panel: background rgba(255,255,255,.055); `backdrop-filter: blur(24px) saturate(140%)`;
+  border 1px rgba(255,255,255,.10); inner top highlight `box-shadow: inset 0 1px 0 rgba(255,255,255,.12)`;
+  radius 28px; padding 24px. Hover: background rgba(255,255,255,.08). Selected: border rgba(255,255,255,.28).
+- Text: primary #f5f5f7; secondary rgba(245,245,247,.62); tertiary rgba(245,245,247,.42).
+  Red #ff6a55; red glow rgba(255,90,60,.35); amber #f2b25c; accent line #9db4ff.
+- Type: system stack only, no web font (zero downloads): `-apple-system, BlinkMacSystemFont,
+  "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif`.
+  **Weights: 300 for every number and headline, 400 body, 500 only for button text. Never 600/700.**
+  Letter-spacing: 0 for body, -0.01em at ≥ 40 px (never tighter). Line-height 1.5 body, 1.15 headlines.
+  Sizes: 11 / 12 / 13 / 15 / 20 / 40 / 56 / 72 px only. Tabular numerals on every number.
+  No "·"-joined chains of more than two items anywhere; split into rows instead.
+- Spacing 8 / 12 / 16 / 24 / 32 / 40 / 48. Motion: 160 ms ease on hover/selection and the loader spin only.
 
-## 0. Design rules
-1. **Every element does more than one job.** Six elements total (§2–§7). Add nothing else: no
-   sidebar, tabs bar, cards, modals, icons that aren't data, legends, gridlines, avatars or "AI" sparkle.
-2. **Colour means "act".** Red only where D5's thresholds are crossed. Everything healthy is grey.
-   Amber only for data notes. No other hues.
-3. **Words first.** The headline states what's wrong in a sentence; charts show since when and how much.
-4. **Stable geometry.** Filtering and switching metric never move things around; they dim or recolour.
-5. **Modern-dashboard vocabulary, used with restraint** (references: clean "agent ops" boards on
-   Pinterest/Dribbble): one large primary chart with a crosshair tooltip; big tabular numerals with a
-   small change chip; a narrated "brief" in sentences; a ring as the at-a-glance summary.
-
-## 1. Layout
-
-### Desktop (≥ 960 px)
+## Layout (desktop ≥ 1024 px)
+The page bg holds one **frame**: max-width 1240 px, margin 32 px auto, radius 40 px, bg #0a0a0f, 1 px
+border rgba(255,255,255,.06), overflow hidden, gradient blobs inside it.
 ```
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ Service operations / Morning view                     [ Find a service or region   / ] │ 64 px bar
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│                                    │ All services · 24–30 Oct vs 17–23 Oct             │
-│          ╭──── ring ────╮          │                                                    │
-│     ╭ notifications  auth-api ╮    │ search is getting worse.                          │
-│  search                    ledger  │ Since 21 Oct · errors 0.84% → 2.70% · p95 336 ms → 1.1 s
-│  2.70% ↑        1          0.21%   │                                                    │
-│ reports    need action    media-…  │ Error rate      p95 · daily mean   Spend / day     │
-│  0.91%      of 8 in view   0.76%   │ 0.60%           245 ms             $568            │
-│     ╰ web-gateway  payments-api ╯  │ [↑ from 0.35%]  [↑ from 135 ms]    [+2% · was $558]│
-│                                    │ ▔▔▔▔▔▔▔▔▔▔▔                                         │
-│      as of 30 Oct · clockwise:     │ ┌ chart 30 days, period band, crosshair ─────────┐ │
-│      needs action first            │ └────────────────────────────────────────────────┘ │
-│                                    │ 1 Oct              16 Oct                 30 Oct    │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│ ▸ 6 data issues handled                           Drag the shaded range to change period │
-└────────────────────────────────────────────────────────────────────────────────────────┘
+┌ frame ─────────────────────────────────────────────────────────────────────────────────┐
+│ ◯ Morning view · 30 Oct          [ Find a service or region  / ]  [24–30 Oct ▾]  [◆ 6] │ top bar 80 px
+│                                                                                         │
+│          web-gateway   SEARCH   auth-api               ┌ Error rate ──┐ ┌ p95 latency ┐ │
+│     reports     ╭ frosted disc ╮     ledger            │ 0.60%        │ │ 245 ms      │ │
+│                 │      1       │                       │ ↑ from 0.35% │ │ ↑ from 135  │ │
+│  payments-api   │ needs action │   media-resize        │ ~~~~~~▁▃▆█●  │ │ ~~~~~▁▃▆█●  │ │
+│                 ╰──────────────╯                       └──────────────┘ └─────────────┘ │
+│            notifications                               ┌ Spend / day ─┐ ┌ Worst first ┐ │
+│ Today                                                  │ $568  +2%    │ │ search ▇▇▇▇ │ │
+│ search is getting worse.                               │ ~~~~~~~~~~   │ │ reports ▇   │ │
+│ Since 21 Oct · errors 0.84% → 2.70% · p95 336 ms → 1.1 s   [Open search]   …        │ │
+└─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
-- Container: max-width 1200 px, centred, side padding 40 px.
-- Main grid: two columns `minmax(360px, 5fr) 7fr`, column gap 56 px, top padding 40 px.
-- Left column (ring) is `position: sticky; top: 24px`.
-- Footer: hairline on top, padding 20px 0 40px.
+Grid inside the frame (padding 40 px): two columns `1fr 1.1fr`, gap 40 px. Left: ring (top), brief (bottom,
+aligned to the bottom of the right column). Right: 2×2 glass cards, gap 16 px, each min-height 240 px.
+Narrow (< 1024 px): below 640 px the frame has margin 0 and radius 0. One column: top bar (find on its own
+row) → brief → ring (max 340 px) → cards (2 columns ≥ 560 px, else 1). No horizontal scroll at 320 px.
 
-### Narrow (< 960 px), one column in this order
-Top bar (title over the find field, field full width) → headline block (§4) → ring (§3, width
-`min(100%, 340px)`, centred) → numbers (§5, three columns down to 520 px; below 520 px they stack as rows, see §5)
-→ chart (§6, full width, 200 px tall) → footer. Side padding 16 px. Never scrolls sideways at 320 px.
+## 1. Top bar (title + find + period + data issues)
+- Left: a 16 px ring glyph (2 px stroke circle, one #9db4ff arc) + "Morning view" 15 px/500 + " · 30 Oct"
+  secondary. The glyph is the loader: it spins while loading.
+- Find field: glass pill (radius 999, height 40, width 300), placeholder "Find a service or region",
+  "/" hint, × when filled. Same behaviour as v3 (filters live; dims the ring; exact name = selection).
+- Period pill: glass pill "24–30 Oct" + small ▾. Click opens a glass popover with three presets
+  ("Last 7 days", "Last 14 days", "Whole month") + "Reset". Dragging on any card chart also sets it.
+  The text always shows the current period; the comparison period goes in its title attribute.
+- Data pill: glass pill "◆ 6" (amber ◆). Click opens a glass popover listing the 6 issues, one per line:
+  "19 Oct · web-gateway · no data · left blank". When the period's comparison is incomplete, the
+  coverage note ("web-gateway: 6 of 7 days") is the popover's first line, and the pill shows a small amber dot.
+  Coverage text never appears on the cards.
 
-## 2. Top bar: title + find field (search + service filter)
-- Left: "Service operations" 15 px / 600, then " / Morning view" 15 px / 400, muted colour.
-- Right: the find field. 280 px wide (100% on narrow), 36 px tall, 1 px hairline border, radius 8 px,
-  padding 0 12 px, 15 px text, placeholder "Find a service or region". At the right inside the
-  field: a key hint "/" (11 px, 1 px hairline border, radius 4 px, padding 1 px 5 px, muted); when
-  the field has text the hint is replaced by a "×" clear button (24×24 hit area, aria-label "Clear filter").
-- Typing filters live (debounce 120 ms): substring match on service or region, case-insensitive.
-  Everything follows the matching services (ring dims the rest, headline/numbers/chart recompute).
-- Selecting a service anywhere writes its exact name into the field. Esc in the field clears it.
-  `/` anywhere (not while typing in an input) focuses the field.
-- No match: scope line reads "No match · 24–30 Oct"; headline reads "No service or region matches “xyz”." Numbers show "—". Chart shows
-  an empty axis. The ring dims all segments.
+## 2. The ring (status + selector) and the frosted disc
+- SVG 420 px (narrow: 100%, max 340). A thin outer guide circle (1 px rgba(255,255,255,.12)), r=200.
+- 8 arc segments on r=168, stroke-width 14, round caps, gap 6°, in API order (needs action first,
+  clockwise from 12). Steady: rgba(255,255,255,.18). Needs action: gradient stroke #ff5a3c→#ff9a5c plus
+  a soft glow (SVG feGaussianBlur stdDeviation 6, same red at 60%). Hover: .32. Selected: #f5f5f7.
+  Filtered out: .06 and not focusable.
+- Service names sit on the guide circle as curved text (`<textPath>`), 11 px uppercase, letter-spacing
+  .08em, secondary colour (red for needs action, primary for selected). Bottom-half labels use a reversed
+  path so they read left to right (the reference's "RECOVERY" is upside down; don't copy that).
+- No values on the ring. Hover/focus a segment → the disc shows that service's value.
+- Frosted disc in the centre: 220 px circle, glass recipe + radial highlight (top-left white 10%).
+  Default: number 72 px/300 ("1", red if > 0 else primary) + "needs action" 15 px secondary.
+  Hover/focus a segment: service name 20 px + its active-metric value 40 px/300 + "normal 0.63%" 13 px tertiary.
+  Selected: same as hover, persistent, plus "Show all" 13 px underlined. Clicking the disc returns to all.
+- Segment = role=button, aria-pressed, aria-label "search, error rate 2.70%, needs action". ←/→ move.
 
-## 3. The ring (fleet status + service selector + per-service value + loading)
-The owner's ring, grown up from the 14 px loader into the page's anchor. One SVG, viewBox 0 0 360 360,
-displayed at 360 px (narrow: up to 340 px, scales).
-
-**Geometry**: centre (180,180), outer radius 172, inner radius 108. One annular segment per service
-(8 here, all services, always; geometry never changes). Gap between segments 2.5°. Corners rounded by
-drawing each segment path with `stroke` = its own fill, `stroke-width: 8`, `stroke-linejoin: round`,
-after insetting the path by 4 px (gives 4 px rounded corners without arc maths).
-**Order**: clockwise from 12 o'clock: services needing action first, then alphabetical. Order is
-stable: it doesn't change with metric or period.
-**Segment content** (centred on the segment's mid-radius, horizontal text, not rotated):
-- line 1: full service name, 13 px / 500 (no aliases: "notifications", not "Notify");
-- line 2: the active metric's period value, 12 px tabular, muted (e.g. "0.21%", "156 ms", "$56/day"),
-  with " ↑" in red if the service needs action.
-**Segment states**:
-- steady: fill `--seg` (light #ececef / dark #232327), text `--text`.
-- needs action: fill `--red-tint` (light #fbe3e1 / dark #3a1d1c), text `--red`, value line red.
-- hover: fill one step darker (light #e3e3e7 / dark #2c2c31); cursor pointer.
-- selected: fill `--text` (inverted: light #1c1c1e / dark #f2f2f3), text `--bg`.
-- filtered out (typed text in the find field doesn't match): opacity .28, not focusable, not
-  clickable. **Selecting a service does not dim the others**: when the field holds exactly the
-  selected service's name, all segments stay normal and clickable, so the lead can jump straight
-  from one service to another.
-- keyboard focus: 2 px focus ring in `--text` offset 2 px (use an outline path on top).
-Each segment is `role="button"`, `tabindex="0"`, `aria-pressed` = selected, `aria-label`
-"search, ap-southeast-1, error rate 2.70%, needs action". Enter/Space toggles. ←/→ move focus to the
-previous/next segment.
-**Centre** (a button, `aria-label` "Show all services"):
-- All services: count 64 px / 300 tabular ("1"), then "need action" 15 px, then "of 8 in view" 13 px
-  muted. Zero → "0" grey and "need action". When a filter hides some: "of 3 in view".
-- One service selected: service name 17 px / 600, region 13 px muted, then "Show all" 13 px underlined.
-  Clicking the centre returns to all services.
-- Loading: the 14 px loader ring (2 px stroke, faint track, one arc, round caps, spins 0.9 s linear;
-  no spin under prefers-reduced-motion) + "Loading" 13 px; segments drawn empty `--seg` with no text.
-**Caption** under the ring, 13 px muted, centred: "As of 30 Oct · needs action first, clockwise".
-
-## 4. The brief (alert + reasons + scope), the "operator" sentence block
-- Scope line, 13 px muted: "All services · 24–30 Oct vs 17–23 Oct" (or "search · ap-southeast-1 ·
-  24–30 Oct vs 17–23 Oct"). If the period isn't the default, append " · Reset" (underlined button).
-  If there's no earlier window: "… · nothing earlier to compare".
-- Headline, 36 px / 600, letter-spacing -0.02em, line-height 1.15, max 2 lines (narrow 28 px):
-  - All services: "search is getting worse." · "search and ledger are getting worse." ·
-    "3 services are getting worse." · "All 8 services are steady."
-  - One service: "search is getting worse." · "search is steady."
-  - Service names in the headline are buttons (no underline until hover) that select the service.
-- Reason line, 15 px, tabular, muted except numbers in `--text`:
-  "Since 21 Oct · errors 0.84% → 2.70% · p95 336 ms → 1.1 s". Steady: "No service crossed the alert
-  thresholds in the last 7 days." The headline and reason line always describe the latest week
-  (as of 30 Oct), whatever period is selected. The numbers and chart follow the period.
-- Spacing: scope → 12 px → headline → 10 px → reason → 32 px → numbers.
-
-## 5. The numbers (three headline numbers + metric switch)
-`role="tablist"` with three `role="tab"` columns of equal width, `aria-controls` = the chart.
-Each tab: label 13 px muted · 6 px · value 28 px / 500 tabular · 8 px · change chip.
-- Error rate: "0.60%", chip "↑ from 0.35%".
-- p95 · daily mean: "245 ms", chip "↑ from 135 ms".
-- Spend / day: "$568", chip "+2% · was $558".
-- Chip: 12 px / 500, padding 2px 8px, radius 999 px. Red tint + red text when the change crosses
-  that metric's D5 threshold for the scope; otherwise `--chip` (light #efeff1 / dark #26262a) with
-  muted text. Spend chip is always neutral (cost isn't an alert metric).
-- Incomplete comparison: chips stay short (only the change). Instead, one line under the three
-  numbers, 13 px muted, amber ◆ first: "◆ web-gateway has no data for 19 Oct, so its comparison uses
-  6 of 7 days." (one sentence per affected service, max 2, then "and N more"). Hidden when complete.
-  No previous window: chips read "no earlier week". No value at all (no match): no chips, no line.
-- Chips never wrap (`white-space: nowrap`) and must fit their column at 320 px. Labels, values and
-  chips align to the top of each column.
-- Selected tab: 2 px bar in `--text` across the full column width, 12 px under the chip.
-  Unselected: no bar. Hover: label goes `--text`. Default selected: Error rate.
-- **Below 520 px the tabs stack as three rows** (full width, 56 px min height, hairline between):
-  label 13 px muted on the left; value 22 px / 500 and the chip on the right, on one line, right-aligned.
-  The selected row shows a 2 px `--text` rule on its left edge instead of the bottom bar. ↑/↓ also move.
-- Arrow keys move between tabs (roving tabindex). Selecting a tab changes the chart and the ring's
-  value lines. It's kept in the URL as `metric=`.
-
-## 6. The chart (trend + date range + crosshair + data notes)
-One SVG, width 100% of the column, height 240 px (narrow 200 px). Inner padding: top 20, right 96
-(room for end labels), bottom 28, left 0. `role="img"` with an `aria-label` sentence summarising it,
-plus the period band as a separate focusable control.
-- **All services**: one 1.25 px line per service in view, `--line` (light #c7c7cc / dark #4a4a50).
-  Services needing action: 2 px `--red`, drawn last, with an end label at the right
-  "search 3.60%" (12 px, red). Steady services get no labels.
-- **One service**: its line 2 px `--text`; its normal (first-14-day median) as a 1 px dashed
-  `--muted` line labelled "normal 0.63%" at the right end. Days past D5's thresholds: dots 3 px red.
-- **Missing day**: a gap in that line (never interpolated).
-- **Y scale**: 0 to max visible value × 1.1. Max label top-left inside the plot, 12 px muted.
-  No gridlines; one 1 px hairline baseline.
-- **X axis**: labels "1 Oct", "16 Oct", "30 Oct" (first, middle, last), 12 px muted. Weekends: no
-  shading (the dips are explained in the README, and shading added noise in v1).
-- **Period band**: fill `--band` (light rgba(28,28,30,.06) / dark rgba(255,255,255,.07)) across
-  the plot height, between the selected days. Two handles at its edges: 4×28 px, radius 2 px, `--muted`,
-  vertically centred, cursor ew-resize, hit area 24 px wide × full height. Drag the band to move it,
-  a handle to resize it, or empty space to draw a new one; snap to whole days; minimum 1 day. Pointer
-  events; `touch-action: none` on the chart only. Keyboard: band is `tabindex=0`, `role="slider"`
-  with `aria-valuetext` "24 to 30 October"; ←/→ move one day, Shift+←/→ resize one day, Home/End
-  jump. **The band updates instantly on input; data refresh is debounced 150 ms; the chart is never
-  unmounted during a refresh, and focus is never moved by a refresh** (fixes review finding 1).
-- **Crosshair**: on pointer move (mouse/pen only, not while dragging), a 1 px `--muted` vertical line
-  snapped to the nearest day plus a tooltip. Tooltip: bg `--surface` (light #ffffff / dark #1b1b1e),
-  1 px hairline border, radius 8 px, padding 8px 10px, 12 px text, no shadow, offset 12 px from the
-  line and flipped to stay inside. Vertically it sits at the top or bottom of the plot, whichever is
-  farther from the hovered day's highest plotted value, so it never covers the line being read. Content: date ("Tue 21 Oct"); All: the needs-action services first,
-  then the top 3 by value, each "name value"; One service: value, normal, and the data note if any.
-- **Data notes**: 7 px amber ◆ centred on the x-axis under each day with a note for a service in view.
-  Hovering the day shows the note in the tooltip.
-- Under the chart, 13 px muted: "Drag the shaded range to change the period."
-
-## 7. Footer: `<details>` "6 data issues handled"
-Summary 13 px, muted, with ▸/▾. Open: one line per issue, 13 px, in a 4-column grid
-(date 64 px · service 120 px · what was wrong · what we did, muted), hairline between rows.
-These are the page's answer to "tell us what you did" and the hover-free path to every note.
-
-## 8. User flow (only the needed steps)
-```mermaid
-flowchart LR
-  A[Open] --> B{Read the headline}
-  B -- "All 8 services are steady." --> Z[Done · 0 clicks]
-  B -- "search is getting worse." --> C[Reason line: since when, how much]
-  C --> Z1[Done · 0 clicks]
-  C -. want the shape .-> D[Click search in the ring or the headline] --> Z2[Done · 1 click]
-  B -. optional .-> E[Find · switch metric · move the period]
+## 3. Brief (bottom left): rule-based, never labelled "AI"
 ```
+Today · since 21 Oct                     13 px tertiary
+search is getting worse.                 40 px / 300, "search" primary, rest secondary
+Errors    0.84%  →  2.70%                15 px: label tertiary (80 px column), values primary
+p95       336 ms →  1.1 s                same grid, 8 px row gap
+[ Open search ]                          white pill, 20 px above
+```
+- The period/scope line is gone from the brief: the period lives in the top-bar pill.
+- Steady: "Today" label, headline "All 8 services are steady.", no rows, no button.
+- No match: headline "No service matches “xyz”.", no rows, no button.
+- Button: bg #f5f5f7, text #0a0a0f, 14 px/500, height 44, padding 0 22, radius 999, "Open search"
+  (selects it); when a service is selected it reads "Show all". Hidden when steady.
+- Spacing: label → 12 → headline → 20 → rows → 24 → button.
+- Headline and rows always describe the latest date (unchanged rule).
 
-## 9. States
-- **Loading**: ring centre shows the loader; brief shows a 36 px tall grey bar (`--seg`, radius 6,
-  60% width) instead of the headline; numbers show "—". No other spinners.
-- **Refreshing** after a filter/period change: nothing blanks; the old view stays until the new
-  response arrives; a stale response is aborted (AbortController) and ignored.
-- **API error**: headline "Couldn't load the data." Reason line shows the server's message. A
-  "Retry" button (1 px hairline, radius 8, 32 px tall). Nothing stale stays on screen.
-- **Back/Forward**: state lives in the URL (`q`, `service`, `from`, `to`, `metric`); popstate
-  restores it without pushing a new entry.
+## 4. Cards (the analytics): 2×2 glass panels
+Cards 1–3 are the metric switch (role=tab in a tablist; selected = brighter border + 2 px #9db4ff
+underline under the title). The selected metric drives the ring values, the disc and card 4.
+Each of cards 1–3:
+- Title 13 px secondary ("Error rate", "p95 latency", "Spend / day").
+- Number 56 px/300 tabular ("0.60%", "245 ms", "$568").
+- Chip 12 px/500, glass pill (radius 999, padding 3px 10px): "↑ from 0.35%". Red text + red 14% bg when it
+  crosses thresholds; otherwise secondary on rgba(255,255,255,.08). Spend chip always neutral.
+- Mini chart at the bottom, 100% × 84 px: the scope's daily line (all services = the fleet daily value;
+  one service = that service), 1.5 px #9db4ff; the segment past the threshold red, ending in a glowing dot
+  (r 4, glow) on the last day, like the reference's white dot. Selected period = soft white 6% band.
+  Under it, 3 tick labels 11 px tertiary ("1 Oct", "16", "30"). Missing day = gap.
+  Dragging on the chart sets the period (snaps to days; same pointer and keyboard rules as v3's band; the
+  band is a focusable role=slider). Hover shows a small glass tooltip with the day and value.
+- **Day picker affordance (no hint text)**: a row of 30 day dots under each mini chart, 3 px circles,
+  evenly spaced on the chart's x positions, 6 px below the plot. Inside the selected period: #f5f5f7 at
+  90%; outside: rgba(255,255,255,.22). Missing day: hollow ring. The period's two edges get handle pills
+  (3×14 px, radius 2, #f5f5f7 70%) on the dot row. Hover over the chart: the day under the pointer gets
+  a 5 px dot + 1 px vertical guide, and the cursor is `col-resize` near a handle, `pointer` elsewhere.
+  Keyboard focus on the slider shows the same dots with a 2 px focus ring around the period.
+Card 4 "Worst first":
+- Title 13 px secondary + active metric name tertiary (" · error rate").
+- One row per service in view, 22 px tall: name 13 px left (red for needs action), a 4 px rounded bar
+  (length ∝ value ÷ max in view; red gradient for needs action, rgba(255,255,255,.28) otherwise),
+  value 12 px tabular right. Sorted by the active metric, descending. Clicking a row selects the service.
+- This is the comparison the ring can't do; it replaces v3's spaghetti "all services" chart.
 
-## 10. Tokens (CSS custom properties on :root; dark set under prefers-color-scheme: dark)
-| token | light | dark |
-|---|---|---|
-| --bg | #fafaf9 | #111113 |
-| --surface | #ffffff | #1b1b1e |
-| --text | #1c1c1e | #f2f2f3 |
-| --muted | #6b6b70 | #9a9aa0 |
-| --hairline | #e6e6e3 | #2a2a2e |
-| --seg | #ececef | #232327 |
-| --chip | #efeff1 | #26262a |
-| --line | #c7c7cc | #4a4a50 |
-| --red | #c4302b | #ff6159 |
-| --red-tint | #fbe3e1 | #3a1d1c |
-| --amber | #b7791f | #e0a43a |
-| --band | rgba(28,28,30,.06) | rgba(255,255,255,.07) |
-Type: `-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif`;
-`font-variant-numeric: tabular-nums` on every number. Sizes only 12 / 13 / 15 / 17 / 28 / 36 / 64.
-Spacing only 4 / 8 / 12 / 16 / 24 / 32 / 40 / 56. Motion: only the loader spin, and 120 ms
-colour transitions on hover. Favicon: the ring as an inline SVG data URI in index.html.
-Contrast ≥ 4.5:1 for text in both themes; colour is never the only signal (↑, words, ◆).
+## 5. States
+Loading: ring glyph spins; segments at .06; disc "—"; cards "—" with an empty chart line.
+Refresh never blanks; stale responses are ignored (unchanged). Error: headline "Couldn't load the data." +
+white pill "Retry". No match: headline as above, cards "—", ranking shows one line "No services".
 
-## 11. Evaluation checklist (what SafeAI reads for → where we prove it)
-| They read for | Proof in this repo |
-|---|---|
-| Core: API + page | `src/server.js` routes; the page renders only `/api/view` |
-| Core: 2–3 numbers someone can decide from | §4 headline + §5 numbers, each with a "was" |
-| Core: filter by service | §2 find field; §3 ring segments; §4 headline names |
-| Stretch: date range + search | §6 period band; §2 find field (service *or region*) |
-| Stretch: page points something out | §4 "search is getting worse." with since-when |
-| Stretch: a test for data handling | `test/clean.test.js`, `test/metrics.test.js` |
-| Does it run? (one command) | `npm start`, zero dependencies, Node ≥ 20; `npm test` |
-| Can we follow it? | README: run, layout of the code, the 6 rough edges table, decisions.md link |
-| Did you check your own work? | tests + `docs/REVIEW.md` (browser checks, reviews, what was fixed) |
-| One thing you'd change | README "What I'd change" section, one item, specific |
-| Rough edges handled + told | footer list on the page + README table |
-| Public repo, no secrets | secret scan before push; no .env, no logs, no agent transcripts |
+## 6. Kept from v3 (must not regress)
+URL state (q, service, from, to, metric) with Back/Forward; `/` shortcut; Esc clears; abort + request
+ordering; refresh never moves focus; metric-aware coverage text from the server; all 6 issues listed;
+no innerHTML with data; favicon = ring glyph; zero dependencies; npm test + npm run check:ui.
+
+## 7. Anti-slop list (check every screen against this)
+1. No instruction captions: no "Drag the shaded range…", no "needs action first, clockwise". The UI
+   explains itself (day dots, handles, cursor); aria-labels carry the words for screen readers.
+2. No "·" chains of 3+ items, no "vs" sentences in labels. One fact per line.
+3. No repeated facts: "1 needs action" appears once (the disc). The headline names the service;
+   it doesn't restate the count. The red segment is the third signal and it carries no text.
+4. No pill soup: pills only for the find field, period, data issues and the one white button. Chips
+   are text with a tinted background, not outlined pills, and only on cards 1–3.
+5. No decorative glow: glow only on the needs-action segment and the red end dot. Blobs ≤ 16%
+   opacity, static, two only (see Tokens).
+6. No uppercase-tracked labels except the ring names. Sentence case everywhere ("p95 latency", not "P95 Latency").
+7. No greeting, avatar, bell, sparkle icon, "AI", "insights" or "smart" wording. No emoji.
+8. No jargon modifiers: "p95 latency", not "p95 · daily mean"; the "daily mean of p95" detail lives in
+   the card's title attribute.
+9. No trailing filler words: "6 issues", not "6 data issues handled"; "Show all", not "Return to all services".
+10. Numbers never wrap and never share a line with more than one other number.
+
+## 8. v4.1 changes (Owner feedback on the built ring; supersede earlier lines where they conflict)
+- **Segments**: stroke-width 24 (was 14), gap 4°. Each segment also gets an invisible hit path: the full
+  annular sector from r=118 (disc edge) to r=200 (guide circle), so the click/hover target is ~80 px deep.
+  Hover: segment colour .32 + 2 px scale-out along the radius (transform, 160 ms). Selected: #f5f5f7 with a
+  soft white glow (feGaussianBlur 5, white at 35%). Focus ring follows the hit path.
+- **Disc shows the service's full numbers** on hover/selection (default view unchanged):
+  name 20 px/400 + region 12 px tertiary; active metric 40 px/300; then a 3-row list, 13 px, label tertiary
+  left / value primary right / was-value tertiary right: the other two metrics + "Requests / day"
+  (e.g. "Errors 0.22% · was 0.19%" laid out as columns, not a dotted chain). "Show all" under it.
+  Disc grows to 240 px to fit; nothing else moves.
+- **Warm gradient**: the blue blob is replaced by golden amber #f5b041 at 14% (380 px, blur 120) behind
+  the cards; violet #6d5dfc 16% stays behind the ring. Still two static blobs; greyscale test still applies.

@@ -42,6 +42,20 @@ test('empty and unavailable summaries distinguish no values from zero', () => {
   assert.deepEqual(dataRange([]), { from: null, to: null });
 });
 
+test('D53: requests/day uses observed days in each service window; gaps, zero and no comparison stay distinct', () => {
+  const rows = history((index) => ({ requests: index < 7 ? 100 : index === 7 ? 0 : 300, errors: 0 }))
+    .filter((row) => row.date !== '2024-01-09');
+  const service = view(rows, []).ringServices[0];
+  assert.equal(service.period.requestsPerDay, 250);
+  assert.equal(service.previous.requestsPerDay, 100);
+  const gap = view(rows, [], { from: '2024-01-09', to: '2024-01-09' }).services[0];
+  assert.equal(gap.period.requestsPerDay, null);
+  assert.equal(gap.previous.requestsPerDay, 0);
+  const first = view(rows, [], { from: '2024-01-01', to: '2024-01-01' }).services[0];
+  assert.equal(first.period.requestsPerDay, 100);
+  assert.equal(first.previous, null);
+});
+
 test('comparison gaps count missing service-days across both windows and only services in view', () => {
   const rows = ['alpha', 'beta'].flatMap((service) => history(() => ({ service }), 28))
     .filter((row) => !((row.service === 'alpha' && ['2024-01-17', '2024-01-23'].includes(row.date)) ||
@@ -318,4 +332,58 @@ test('unavailable service costs never turn into zero or apparent fleet savings',
   const validZero = view(history(() => ({ cost_usd: 0 }), 28), []);
   assert.equal(validZero.summary.costPerDay, 0);
   assert.equal(validZero.summary.costComparisonComplete, true);
+});
+
+test('v4: scoped daily series use weighted rates/p95 and preserve missing spend as a gap', () => {
+  const rows = ['alpha', 'beta'].flatMap((service) => history((index) => ({
+    service, requests: service === 'alpha' ? 1000 : 3000,
+    errors: service === 'alpha' ? 10 : 60, p95_ms: service === 'alpha' ? 100 : 300,
+    cost_usd: service === 'beta' && index === 2 ? null : service === 'alpha' ? 10 : 20,
+  }), 28)).filter((row) => !(row.service === 'beta' && row.date === '2024-01-05'));
+  const fleet = view(rows, []);
+  assert.equal(fleet.days.length, 28);
+  assert.equal(fleet.days[0].errorRate, 70 / 4000);
+  assert.equal(fleet.days[0].p95Ms, 250);
+  assert.equal(fleet.days[0].costPerDay, 30);
+  assert.equal(fleet.days[2].costPerDay, null);
+  assert.equal(fleet.days[4].costPerDay, null);
+  const selected = view(rows, [], { service: 'beta' });
+  assert.equal(selected.days[0].p95Ms, 300);
+  assert.equal(selected.days[4].errorRate, null);
+  assert.equal(selected.days[4].p95Ms, null);
+  assert.equal(selected.days[4].costPerDay, null);
+  const none = view(rows, [], { q: 'no-match' });
+  assert.ok(none.days.every((day) => day.errorRate === null && day.p95Ms === null && day.costPerDay === null));
+});
+
+test('v4: rankings sort each selected-period metric independently with server bar proportions', () => {
+  const rows = ['alpha', 'beta', 'gamma'].flatMap((service) => history(() => ({
+    service, errors: service === 'alpha' ? 30 : service === 'beta' ? 20 : 10,
+    p95_ms: service === 'beta' ? 300 : service === 'gamma' ? 200 : 100,
+    cost_usd: service === 'gamma' ? 30 : service === 'alpha' ? 20 : 10,
+  }), 28));
+  const data = view(rows, []);
+  assert.deepEqual(data.ranking.errorRate.map((row) => row.service), ['alpha', 'beta', 'gamma']);
+  assert.deepEqual(data.ranking.p95Ms.map((row) => row.service), ['beta', 'gamma', 'alpha']);
+  assert.deepEqual(data.ranking.costPerDay.map((row) => row.service), ['gamma', 'alpha', 'beta']);
+  for (const metric of ['errorRate', 'p95Ms', 'costPerDay']) {
+    assert.equal(data.ranking[metric][0].proportion, 1);
+    assert.ok(Math.abs(data.ranking[metric][2].proportion - 1 / 3) < 1e-12);
+    assert.ok(data.ranking[metric].every((entry) => entry.metric === metric && !entry.needsAction));
+  }
+  assert.equal(view(rows, [], { service: 'beta' }).ranking.errorRate.length, 1);
+  assert.deepEqual(view(rows, [], { q: 'none' }).ranking.errorRate, []);
+});
+
+test('v4: fleet red daily flags come only from latest services needing action', () => {
+  const rows = ['alpha', 'beta'].flatMap((service) => history((index) => ({
+    service, errors: service === 'alpha' && index >= 20 ? 40 : 10,
+    p95_ms: service === 'alpha' && index >= 20 ? 300 : 100,
+  }), 30));
+  const data = view(rows, []);
+  assert.equal(data.days[0].pastThreshold.errorRate, false);
+  assert.equal(data.days[29].pastThreshold.errorRate, true);
+  assert.equal(data.days[29].pastThreshold.p95Ms, true);
+  assert.equal(data.days[29].pastThreshold.costPerDay, false);
+  assert.equal(view(rows, [], { service: 'beta' }).days[29].pastThreshold.errorRate, false);
 });

@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { format, dateLabel, rangeLabel, changeChip } from '../public/js/format.js';
 import { readState, stateSearch, createState, DEFAULTS, selectedPeriod } from '../public/js/state.js';
-import { coverageNote } from '../public/js/numbers.js';
+import { coverageNote } from '../public/js/popovers.js';
 import { createApi } from '../public/js/api.js';
-import { chartScales, snapBand, linePath } from '../public/js/chart.js';
+import { chartScales, snapBand, linePath } from '../public/js/cards.js';
 
 const response = (body, ok = true) => ({ ok, json: async () => body });
 function deferred() {
@@ -20,18 +20,21 @@ test('format: rates, latency units, spend and unavailable/zero remain distinct',
   assert.equal(format('p95Ms', 1108), '1.1 s');
   assert.equal(format('costPerDay', 1234.4, true), '$1,234/day');
   assert.equal(format('costPerDay', null), '—');
+  assert.equal(format('requestsPerDay', 123456.7), '123,457');
+  assert.equal(format('requestsPerDay', 0), '0');
+  assert.equal(format('requestsPerDay', null), '—');
   assert.equal(format('p95Ms', NaN), '—');
 });
 test('format: UTC dates, same-month and cross-month ranges and comparison chips', () => {
   assert.equal(dateLabel('2026-10-21'), '21 Oct');
   assert.equal(rangeLabel({ from: '2026-10-24', to: '2026-10-30' }), '24–30 Oct');
   assert.equal(rangeLabel({ from: '2026-09-30', to: '2026-10-06' }), '30 Sept–6 Oct');
-  assert.equal(changeChip('errorRate', .006, .0035), '↑ from 0.35%');
-  assert.equal(changeChip('p95Ms', 100, 200), '↓ from 200 ms');
-  assert.equal(changeChip('costPerDay', 568, 558), '+2% · was $558');
-  assert.equal(changeChip('costPerDay', 0, 0), '— · was $0');
-  assert.equal(changeChip('costPerDay', 0, null), '—');
-  assert.equal(changeChip('p95Ms', 100, 100, false), '—');
+  assert.equal(changeChip('errorRate', .0035, { direction: 'up' }), '↑ from 0.35%');
+  assert.equal(changeChip('p95Ms', 200, { direction: 'down' }), '↓ from 200 ms');
+  assert.equal(changeChip('costPerDay', 558, { direction: 'up', percent: 2 }), '+2%');
+  assert.equal(changeChip('costPerDay', 0, { direction: 'flat', percent: null }), '—');
+  assert.equal(changeChip('costPerDay', null, { direction: null, percent: null }), '—');
+  assert.equal(changeChip('p95Ms', 100, { direction: 'flat' }, false), '—');
 });
 test('state: defaults, URL round trip, encoded search and exact service', () => {
   assert.deepEqual(readState(), DEFAULTS);
@@ -92,13 +95,13 @@ test('state: user changes push, popstate restores without pushing, snapshots can
   store.destroy();
 });
 test('chart: linear scales include headroom and padding; snap nearest whole day at bounds', () => {
-  const scales = chartScales(596, 240, 30, 100);
-  assert.equal(scales.right, 500); assert.equal(scales.bottom, 212); assert.equal(scales.top, 20);
+  const scales = chartScales(508, 84, 30, 100);
+  assert.equal(scales.right, 504); assert.equal(scales.bottom, 76); assert.equal(scales.top, 8);
   assert.ok(Math.abs(scales.max - 110) < 1e-10);
-  assert.equal(scales.x(0), 0); assert.equal(scales.x(29), 500); assert.equal(scales.y(0), 212);
-  assert.ok(Math.abs(scales.y(110) - 20) < 1e-10);
-  assert.equal(scales.index(251), 15); assert.equal(scales.index(-100), 0); assert.equal(scales.index(1000), 29);
-  assert.equal(chartScales(200, 200, 1, 0).x(0), 52);
+  assert.equal(scales.x(0), 4); assert.equal(scales.x(29), 504); assert.equal(scales.y(0), 76);
+  assert.ok(Math.abs(scales.y(110) - 8) < 1e-10);
+  assert.equal(scales.index(255), 15); assert.equal(scales.index(-100), 0); assert.equal(scales.index(1000), 29);
+  assert.equal(chartScales(200, 84, 1, 0).x(0), 100);
 });
 test('chart: moving preserves length, resize keeps at least one day, drawing sorts/clamps', () => {
   assert.deepEqual(snapBand(23, 29, 30, 'move', -5), [18, 24]);
@@ -132,4 +135,26 @@ test('api: stale errors and explicit invalidation are ignored, current server er
   await assert.rejects(errors.load({}), /Invalid date/);
   const canceled = createApi(async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); });
   assert.equal(await canceled.load({}), undefined);
+});
+
+test('D54: all eight ring gaps leave 8px after round caps, hit sectors cover full slices, and bottom labels reverse', async () => {
+  const { segmentPath, hitSectorPath, labelReversed } = await import('../public/js/ring.js');
+  assert.deepEqual(Array.from({ length: 8 }, (_, index) => labelReversed(index, 8)), [false, false, true, true, true, true, false, false]);
+  assert.match(segmentPath(0, 8), /A168,168 0 0 1 /);
+  assert.match(segmentPath(3, 8, 200, true), /A200,200 0 0 0 /);
+  assert.ok(!segmentPath(0, 8).includes('Z'));
+  const endpoints = Array.from({ length: 8 }, (_, index) => {
+    const path = segmentPath(index, 8);
+    const start = path.match(/^M([^,]+),([^ ]+)/).slice(1).map(Number);
+    const end = path.match(/ ([^, ]+),([^, ]+)$/).slice(1).map(Number);
+    const angle = ([x, y]) => (Math.atan2(x - 210, 210 - y) + 2 * Math.PI) % (2 * Math.PI);
+    const hitStart = hitSectorPath(index, 8).match(/^M([^,]+),([^ ]+)/).slice(1).map(Number);
+    assert.ok(Math.abs(angle(hitStart) - index * Math.PI / 4) < 1e-10);
+    return { start: angle(start), end: angle(end) };
+  });
+  endpoints.forEach((endpointsAtIndex, index) => {
+    const gap = (endpoints[(index + 1) % 8].start - endpointsAtIndex.end + 2 * Math.PI) % (2 * Math.PI);
+    assert.ok(Math.abs(gap * 168 - 24 - 8) < 1e-10);
+  });
+  assert.match(hitSectorPath(0, 8), /A200,200 0 0 1 .* L.* A118,118 0 0 0 .* Z$/);
 });

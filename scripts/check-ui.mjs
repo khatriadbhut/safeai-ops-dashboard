@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from '../src/server.js';
-import { format, changeChip } from '../public/js/format.js';
-import { chartScales } from '../public/js/chart.js';
+import { format } from '../public/js/format.js';
+import { labelReversed } from '../public/js/ring.js';
+import { chartScales } from '../public/js/cards.js';
 
 let chromium;
 try { ({ chromium } = await import('playwright')); }
@@ -12,337 +13,328 @@ catch (error) {
   console.log('SKIPPED: install Playwright (npx playwright install chromium) to run browser checks');
   process.exit(0);
 }
-const server = createServer();
-server.listen(0, '127.0.0.1');
-await once(server, 'listening');
+const server = createServer(); server.listen(0, '127.0.0.1'); await once(server, 'listening');
 const base = `http://127.0.0.1:${server.address().port}`;
-const shots = new URL('../.codex-runs/shots/', import.meta.url);
-await mkdir(shots, { recursive: true });
-let browser;
+const shots = new URL('../.codex-runs/shots/', import.meta.url); await mkdir(shots, { recursive: true });
 const failures = [], passes = [];
 const pass = (name) => { passes.push(name); console.log(`PASS: ${name}`); };
+let browser;
 try {
-  // Use downloaded Chromium by default; installed Chrome is also a Chromium browser.
   try { browser = await chromium.launch({ headless: true }); }
   catch (error) {
     if (!error.message.includes("Executable doesn't exist")) throw error;
     browser = await chromium.launch({ channel: 'chrome', headless: true });
   }
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light' });
-  // Deliberately ignore abort in this test transport: the request ID must protect the rendered UI.
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'dark' });
+  // Make obsolete responses arrive despite cancellation, to exercise request ordering itself.
   await context.addInitScript(() => {
-    const originalFetch = window.fetch.bind(window);
-    window.fetch = (input, options = {}) => originalFetch(input, String(input).startsWith('/api/view') ? { ...options, signal: undefined } : options);
+    const original = window.fetch.bind(window);
+    window.fetch = (input, options = {}) => original(input, String(input).startsWith('/api/view') ? { ...options, signal: undefined } : options);
   });
-  const page = await context.newPage();
-  page.setDefaultTimeout(8000);
+  const page = await context.newPage(); page.setDefaultTimeout(8000);
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) failures.push(message.text()); });
-  const ready = () => page.waitForFunction(() => document.body.dataset.status === 'ready');
+  const ready = () => page.waitForFunction(() => document.body.dataset.status === 'ready' && document.body.dataset.loading === 'false');
   const open = async (query = '') => { await page.goto(`${base}/${query}`); await ready(); };
-  const headline = () => page.locator('h1').innerText();
-  await open();
-  const api = await (await fetch(`${base}/api/view`)).json();
-  assert.equal(await headline(), 'search is getting worse.');
-  assert.equal(await page.locator('.segment').count(), 8);
+  const getView = async (query = '') => (await fetch(`${base}/api/view${query}`)).json();
+  const waitSelected = (service) => page.waitForFunction((name) => document.querySelector(`.segment[data-service="${name}"]`)?.getAttribute('aria-pressed') === 'true' && document.body.dataset.loading === 'false', service);
+  async function checkCopy() {
+    const text = await page.locator('body').innerText();
+    assert.doesNotMatch(text, /drag|clockwise|handled|·.*·.*·/i, 'Visible copy must follow §7');
+    assert.doesNotMatch(text, /\bvs\b|\bAI\b|insights|smart/i);
+    const count = page.locator('.action-count:visible');
+    assert.equal((text.match(/\b\d+\s+needs action\b/gi) || []).length, await count.count(), 'Needs-action count appears only in the disc');
+    assert.ok(await page.locator('.primary:visible').count() <= 1, 'Only one white action button');
+    assert.equal(await page.locator('.chip').evaluateAll((nodes) => nodes.every((node) => {
+      const style = getComputedStyle(node);
+      return parseFloat(style.borderRadius) <= 4 && parseFloat(style.borderWidth) === 0;
+    })), true, 'Chips are tinted text, not outlined pills');
+  }
+  async function checkDayDots() {
+    const query = new URL(page.url()).searchParams;
+    const from = query.get('from') || '2026-10-24', to = query.get('to') || '2026-10-30';
+    const cards = await page.locator('.metric-card').evaluateAll((nodes, range) => nodes.map((node) => {
+      const dots = [...node.querySelectorAll('.day-dots circle')];
+      return { count: dots.length, correct: dots.every((dot) => {
+        const inside = dot.dataset.date >= range.from && dot.dataset.date <= range.to;
+        const color = inside ? 'rgba(245,245,247,.90)' : 'rgba(255,255,255,.22)';
+        return dot.getAttribute(dot.getAttribute('fill') === 'none' ? 'stroke' : 'fill') === color &&
+          dot.getAttribute('r') === '1.5' && dot.getAttribute('cy') === '90';
+      }) };
+    }), { from, to });
+    assert.deepEqual(cards, Array.from({ length: 3 }, () => ({ count: 30, correct: true })), '30 dots per card; period dots bright, outside dots dim');
+  }
+  async function checkAtmosphere() {
+    assert.equal(await page.locator('.blob').count(), 2);
+    assert.deepEqual(await page.locator('.blob').evaluateAll((nodes) => nodes.map((node) => {
+      const style = getComputedStyle(node);
+      return { opacity: style.opacity, animation: style.animationName, filter: style.filter, visible: style.display !== 'none',
+        width: style.width, height: style.height, background: style.backgroundColor };
+    })), [{ opacity: '0.16', animation: 'none', filter: 'blur(120px)', visible: true,
+      width: '420px', height: '420px', background: 'rgb(109, 93, 252)' },
+      { opacity: '0.14', animation: 'none', filter: 'blur(120px)', visible: true,
+        width: '380px', height: '380px', background: 'rgb(245, 176, 65)' }]);
+  }
+  async function arc(name, click = false) {
+    const segments = await page.locator('.segment').evaluateAll((nodes) => nodes.map((node) => node.dataset.service));
+    const index = segments.indexOf(name); assert.ok(index >= 0);
+    const box = await page.locator('#ring svg').boundingBox(), angle = ((index + .5) * 360 / segments.length - 90) * Math.PI / 180;
+    const x = box.x + box.width / 2 + 168 / 420 * box.width * Math.cos(angle);
+    const y = box.y + box.height / 2 + 168 / 420 * box.height * Math.sin(angle);
+    await page.mouse.move(x, y); if (click) await page.mouse.click(x, y);
+  }
+  async function checkDisc(entry, metric) {
+    const metrics = ['errorRate', 'p95Ms', 'costPerDay'].filter((key) => key !== metric).concat('requestsPerDay');
+    assert.equal(await page.locator('.centre-region').textContent(), entry.region);
+    assert.equal(await page.locator('.centre-was').textContent(), `was ${format(metric, entry.previous?.[metric])}`);
+    assert.equal(await page.locator('.centre-detail:visible').count(), 3, 'Disc lists exactly three extra service rows');
+    assert.deepEqual(await page.locator('.centre-detail').evaluateAll((nodes) => nodes.map((node) => node.dataset.detailMetric)), metrics);
+    assert.deepEqual(await page.locator('.centre-detail-value').allTextContents(), metrics.map((key) => format(key, entry.period[key])));
+    assert.deepEqual(await page.locator('.centre-detail-was').allTextContents(), metrics.map((key) => `was ${format(key, entry.previous?.[key])}`));
+    assert.equal(await page.locator('.show-all').isVisible(), true);
+  }
+  await open(); const api = await getView();
+  assert.equal(await page.locator('h1').innerText(), 'search is getting worse.');
+  assert.equal(await page.locator('.today').textContent(), 'Today · since 21 Oct');
+  assert.deepEqual(await page.locator('.reason-label').allTextContents(), ['Errors', 'p95']);
+  assert.deepEqual(await page.locator('.reason-values').allTextContents(), ['0.84% → 2.70%', '336 ms → 1.1 s']);
+  assert.deepEqual(await page.locator('.metric-value').allTextContents(), ['0.60%', '245 ms', '$568']);
   assert.deepEqual(await page.locator('.segment').evaluateAll((nodes) => nodes.map((node) => node.dataset.service)), api.order);
-  assert.deepEqual(await page.locator('.segment-name').allTextContents(), api.order);
-  assert.deepEqual(await page.locator('.segment-value').allTextContents(), api.order.map((name) => {
-    const service = api.ringServices.find((entry) => entry.service === name);
-    return `${format('errorRate', service.period.errorRate)}${service.latestStatus === 'worse' ? ' ↑' : ''}`;
-  }));
-  await page.screenshot({ path: new URL('desktop.png', shots).pathname, fullPage: true });
-  pass('Default headline; eight full names and values in API ring order');
+  assert.deepEqual(await page.locator('.segment-name textPath').allTextContents(), api.order);
+  assert.equal(await page.locator('.segment-value').count(), 0);
+  assert.equal(await page.locator('.day-dots circle').count(), 90);
+  assert.equal(await page.locator('.handle-pill').count(), 6);
+  assert.equal(await page.locator('.day-dots circle[fill="rgba(245,245,247,.90)"]').count(), 21);
+  assert.equal(await page.locator('[data-metric="costPerDay"] .day-dots circle[fill="none"]').count(), 2);
+  assert.equal(await page.locator('.handle-pill').evaluateAll((nodes) => nodes.every((node) => node.getAttribute('width') === '3' && node.getAttribute('height') === '14')), true);
+  await checkCopy(); await checkDayDots(); await checkAtmosphere();
+  assert.equal(await page.locator('.action-count:visible').count(), 1);
+  const curves = await page.locator('.segment path[data-reversed]').evaluateAll((nodes) => nodes.map((node) => ({ reverse: node.dataset.reversed, d: node.getAttribute('d') })));
+  curves.forEach((curve, index) => {
+    assert.equal(curve.reverse, String(labelReversed(index, 8)));
+    assert.match(curve.d, labelReversed(index, 8) ? /A200,200 0 0 0 / : /A200,200 0 0 1 /);
+  });
+  await arc('search');
+  assert.equal(await page.locator('.centre-service').textContent(), 'search');
+  assert.equal(await page.locator('.centre-value').textContent(), '2.70%');
+  await checkDisc(api.ringServices.find((entry) => entry.service === 'search'), 'errorRate');
+  await page.mouse.move(1, 1); assert.equal(await page.locator('.action-count').textContent(), '1');
+  pass('Default headline, rows, card values, eight API-ordered arcs and upright curved labels; hover updates disc');
 
-  await page.locator('.segment[data-service="search"]').click();
-  await page.waitForFunction(() => document.querySelector('.centre-service')?.textContent === 'search');
+  await arc('search', true); await waitSelected('search');
+  await checkDisc(api.ringServices.find((entry) => entry.service === 'search'), 'errorRate');
   assert.equal(new URL(page.url()).searchParams.get('service'), 'search');
-  assert.equal(await page.locator('#find').inputValue(), 'search');
-  assert.equal(await page.locator('#chart path[data-service]').count(), 1);
-  assert.match(await page.locator('#chart').textContent(), /normal/);
   assert.equal(await page.locator('.segment[aria-disabled="false"]').count(), 8);
-  assert.equal(await page.locator('.segment.filtered').count(), 0);
-  assert.ok((await page.locator('.segment').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).opacity))).every((opacity) => opacity === '1'));
-  await page.locator('.segment[data-service="reports"]').click();
-  await page.waitForFunction(() => document.querySelector('.centre-service')?.textContent === 'reports');
+  await arc('reports', true); await waitSelected('reports');
+  assert.equal(await page.locator('.centre-service').textContent(), 'reports');
+  await page.getByRole('button', { name: 'Show all services', exact: true }).click(); await ready();
+  await page.waitForFunction(() => !document.querySelector('.segment.selected'));
+  // Move 60 screen pixels off a point on the visible arc: 48 inward and 36 tangential.
+  // The diagonal lands in the specified r=118–200 sector, clear of both stroke and disc.
+  const ringBox = await page.locator('#ring svg').boundingBox();
+  const index = api.order.indexOf('reports'), angle = ((index + .5) * 360 / api.order.length - 90) * Math.PI / 180;
+  const radius = 168 * ringBox.width / 420;
+  const arcPoint = { x: ringBox.x + ringBox.width / 2 + radius * Math.cos(angle),
+    y: ringBox.y + ringBox.height / 2 + radius * Math.sin(angle) };
+  const hitPoint = { x: arcPoint.x - 48 * Math.cos(angle) - 36 * Math.sin(angle),
+    y: arcPoint.y - 48 * Math.sin(angle) + 36 * Math.cos(angle) };
+  assert.ok(Math.abs(Math.hypot(hitPoint.x - arcPoint.x, hitPoint.y - arcPoint.y) - 60) < 1e-8);
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('.segment-hit'), hitPoint), true);
+  await page.mouse.click(hitPoint.x, hitPoint.y); await waitSelected('reports');
+  await checkDisc(api.ringServices.find((entry) => entry.service === 'reports'), 'errorRate');
+  await page.getByRole('button', { name: 'Show all services', exact: true }).click(); await ready();
+  pass('Clicking 60 px off the arc into its invisible sector selects the service; disc lists three full-number rows');
+  await page.locator('.segment[data-service="search"]').focus(); await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('.segment[data-service="auth-api"]').evaluate((node) => node === document.activeElement), true);
+  await page.keyboard.press('Enter'); await waitSelected('auth-api');
+  assert.equal(await page.locator('h1').innerText(), 'auth-api is steady.');
+  await page.getByRole('button', { name: 'Show all services', exact: true }).click(); await ready();
+  pass('Selection persists in disc; one-click service switching, ring arrows/Enter and Show all work');
+
+  for (const metric of ['p95Ms', 'costPerDay', 'errorRate']) {
+    await page.locator(`[role="tab"][data-metric="${metric}"]`).click();
+    assert.equal(new URL(page.url()).searchParams.get('metric') || 'errorRate', metric);
+    assert.deepEqual(await page.locator('.ranking-name').allTextContents(), api.ranking[metric].map((entry) => entry.service));
+    assert.deepEqual(await page.locator('.ranking-value').allTextContents(), api.ranking[metric].map((entry) => format(metric, entry.value)));
+    assert.match(await page.locator('.segment[data-service="search"]').getAttribute('aria-label'), new RegExp(format(metric, api.ringServices.find((entry) => entry.service === 'search').period[metric]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    await arc('search'); assert.equal(await page.locator('.centre-value').textContent(), format(metric, api.ringServices.find((entry) => entry.service === 'search').period[metric]));
+    await checkDisc(api.ringServices.find((entry) => entry.service === 'search'), metric);
+  }
+  await page.locator('.ranking-row[data-service="reports"]').click(); await waitSelected('reports');
   assert.equal(new URL(page.url()).searchParams.get('service'), 'reports');
-  assert.equal(await page.locator('#find').inputValue(), 'reports');
-  assert.equal(await page.locator('.segment[aria-disabled="false"]').count(), 8);
-  await page.getByRole('button', { name: 'Show all services', exact: true }).click();
-  await page.waitForFunction(() => !document.querySelector('.centre-service'));
-  assert.equal(new URL(page.url()).searchParams.has('service'), false);
-  pass('Selection keeps all eight segments enabled; one click switches services; centre returns');
-
-  await page.locator('#find').fill('ap-south');
-  await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 2);
-  assert.deepEqual(await page.locator('.segment').evaluateAll((nodes) => nodes.map((node) => node.dataset.service)), api.order);
-  assert.ok((await page.locator('.segment.filtered').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).opacity))).every((opacity) => opacity === '0.28'));
-  assert.ok((await page.locator('.segment.filtered').evaluateAll((nodes) => nodes.map((node) =>
-    node.getAttribute('aria-disabled') === 'true' && node.getAttribute('tabindex') === '-1' && getComputedStyle(node).pointerEvents === 'none'))).every(Boolean));
-  await page.getByRole('button', { name: 'Clear filter' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 0);
-  await page.goBack();
-  await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 2);
-  assert.equal(await page.locator('#find').inputValue(), 'ap-south');
-  await page.goForward();
-  await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 0);
-  assert.equal(await page.locator('#find').inputValue(), '');
-  const oldValues = await page.locator('.segment-value').allTextContents();
-  await page.locator('[role="tab"][data-metric="p95Ms"]').click();
-  assert.equal(new URL(page.url()).searchParams.get('metric'), 'p95Ms');
-  assert.notDeepEqual(await page.locator('.segment-value').allTextContents(), oldValues);
-  assert.match(await page.locator('#trend-chart').getAttribute('aria-label'), /p95/);
-  assert.match(await page.locator('.end-label').textContent(), /search 1\.4 s/);
-  pass('Region filter dims two segments; metric changes ring and per-service chart');
-
-  await page.goBack();
+  await open(); await page.locator('[data-metric="p95Ms"]').click(); await page.goBack();
   await page.waitForFunction(() => document.querySelector('[data-metric="errorRate"]').getAttribute('aria-selected') === 'true');
-  await page.goForward();
-  await page.waitForFunction(() => document.querySelector('[data-metric="p95Ms"]').getAttribute('aria-selected') === 'true');
-  assert.equal(new URL(page.url()).searchParams.get('metric'), 'p95Ms');
-  pass('Back/Forward restores metric, filter and chart state');
+  await page.goForward(); await page.waitForFunction(() => document.querySelector('[data-metric="p95Ms"]').getAttribute('aria-selected') === 'true');
+  pass('Metric cards drive URL, ring, disc and descending ranking; ranking selects; history restores metrics');
 
+  await open(); await page.keyboard.press('/'); assert.equal(await page.locator('#find').evaluate((node) => node === document.activeElement), true);
+  await page.locator('#find').fill('ap-south'); await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 2);
+  assert.equal(await page.locator('.segment.filtered').evaluateAll((nodes) => nodes.every((node) => node.getAttribute('tabindex') === '-1' && node.getAttribute('aria-disabled') === 'true')), true);
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 0);
+  await page.locator('#find').fill('search'); await waitSelected('search');
+  await page.locator('#find').fill('xyz'); await page.waitForFunction(() => document.querySelector('h1').textContent === 'No service matches “xyz”.');
+  assert.deepEqual(await page.locator('.metric-value').allTextContents(), ['—', '—', '—']);
+  assert.equal(await page.locator('.ranking-empty').textContent(), 'No services');
+  assert.equal(await page.locator('.chip:visible').count(), 0);
+  await page.keyboard.press('Escape'); await ready();
+  await page.waitForFunction(() => document.querySelectorAll('.ranking-row').length === 8);
+  await page.goBack(); await page.waitForFunction(() => document.querySelector('h1').textContent === 'No service matches “xyz”.');
+  await page.goForward(); await page.waitForFunction(() => document.querySelectorAll('.ranking-row').length === 8);
+  pass('Slash, Escape, region dimming, exact-name selection, no-match recovery and filter history');
+
+  const pill = page.locator('#period-pill'), periodPanel = page.locator('#period-panel');
+  await pill.click(); assert.equal(await pill.getAttribute('aria-expanded'), 'true');
+  await periodPanel.getByRole('button', { name: 'Last 14 days', exact: true }).click();
+  assert.equal(await pill.textContent(), '17–30 Oct ▾');
+  assert.equal(await pill.evaluate((node) => node === document.activeElement), true); await ready();
+  assert.match(await pill.getAttribute('title'), /3–16 Oct/);
+  await checkDayDots();
+  await pill.click(); await page.keyboard.press('Escape'); assert.equal(await periodPanel.isVisible(), false);
+  assert.equal(await pill.evaluate((node) => node === document.activeElement), true);
+  await pill.click(); await periodPanel.getByRole('button', { name: 'Whole month', exact: true }).click(); await ready();
+  assert.equal(await pill.textContent(), '1–30 Oct ▾');
+  await checkDayDots();
+  await pill.click(); await periodPanel.getByRole('button', { name: 'Last 7 days', exact: true }).click(); await ready();
+  assert.equal(await pill.textContent(), '24–30 Oct ▾');
+  pass('Period presets, comparison title, Escape and pill focus return');
+
+  // Hold responses so immediate band movement and original focused-node retention are observable.
   const delayed = async (route) => {
-    const response = await route.fetch();
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    await route.fulfill({ response });
+    const response = await route.fetch(); await new Promise((resolve) => setTimeout(resolve, 350)); await route.fulfill({ response });
   };
-  await page.route('**/api/view?**', delayed);
-  const band = page.getByRole('slider', { name: 'Selected period' });
-  await band.focus();
-  const bandHandle = await band.elementHandle();
-  for (let step = 0; step < 5; step += 1) {
+  await page.route('**/api/view*', delayed);
+  const band = page.locator('#chart-errorRate .band'); await band.focus(); const originalBand = await band.elementHandle();
+  for (let step = 0; step < 3; step += 1) {
     await page.keyboard.press('ArrowLeft');
-    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('band')), true);
+    assert.equal(await originalBand.evaluate((node) => node === document.activeElement && node.isConnected), true);
     assert.equal(new URL(page.url()).searchParams.get('to'), `2026-10-${29 - step}`);
-    // Let at least one refresh arrive while the same band remains focused.
+    assert.ok((await page.locator('.metric-value').allTextContents()).every((value) => value !== '—'), 'Refresh must keep the previous values visible');
     await page.waitForTimeout(210);
   }
-  await page.waitForFunction(() => document.querySelector('.scope')?.textContent.includes('19–25 Oct'));
-  assert.equal(await bandHandle.evaluate((node) => node === document.activeElement && node.isConnected), true);
-  assert.equal(await band.getAttribute('aria-valuetext'), '19 to 25 October');
-  await page.unroute('**/api/view?**', delayed);
-  pass('Five delayed keyboard moves retain the original focused band and end five days earlier');
+  await ready();
+  assert.equal(await originalBand.evaluate((node) => node === document.activeElement && node.isConnected), true);
+  assert.equal(await band.getAttribute('aria-valuetext'), '21 to 27 October');
+  await checkDayDots();
+  assert.equal(await band.locator('.period-focus').evaluate((node) => getComputedStyle(node).opacity), '1');
+  await page.keyboard.press('Shift+ArrowLeft'); await ready(); assert.equal(await band.getAttribute('aria-valuetext'), '21 to 26 October');
+  await page.unroute('**/api/view*', delayed);
+  pass('Delayed keyboard ranges retain original slider focus; move and Shift-resize update all cards');
 
-  await open();
-  const bandGeometry = () => page.locator('.band-rect').evaluate((node) =>
-    ['x', 'y', 'width', 'height'].map((attribute) => node.getAttribute(attribute)));
-  const defaultBand = await bandGeometry();
-  await open('?from=2026-10-15&to=2026-10-21');
-  assert.equal(await band.getAttribute('aria-valuetext'), '15 to 21 October');
-  let releaseReset, resetDelivered = false;
-  const resetGate = new Promise((resolve) => { releaseReset = resolve; });
-  const delayReset = async (route) => {
-    try {
-      if (route.request().failure()) return;
-      const response = await route.fetch();
-      await resetGate;
-      if (route.request().failure()) return;
-      await route.fulfill({ response });
-      resetDelivered = true;
-    } catch (error) {
-      // Reset can abort a request while its response is held at the gate.
-      if (!route.request().failure() && !/aborted|Route is already handled/i.test(error.message)) throw error;
-    }
-  };
-  await page.route('**/api/view*', delayReset);
+  let releaseReset, delivered = false;
+  const gate = new Promise((resolve) => { releaseReset = resolve; });
+  const hold = async (route) => { const response = await route.fetch(); await gate; await route.fulfill({ response }); delivered = true; };
+  await page.route('**/api/view*', hold);
   try {
-    const resetStarted = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/view");
-    await page.getByRole('button', { name: 'Reset', exact: true }).click();
-    // The API request has started, but its response cannot arrive until the gate opens.
-    await resetStarted;
-    assert.equal(resetDelivered, false);
-    assert.equal(new URL(page.url()).searchParams.has('from'), false);
-    assert.equal(new URL(page.url()).searchParams.has('to'), false);
-    assert.equal(await band.getAttribute('aria-valuetext'), '24 to 30 October');
-    assert.deepEqual(await bandGeometry(), defaultBand);
-    assert.match(await page.locator('.scope').textContent(), /15–21 Oct/);
-    releaseReset();
-    await page.waitForFunction(() => document.querySelector('.scope')?.textContent.includes('24–30 Oct'));
-    assert.deepEqual(await bandGeometry(), defaultBand);
-  } finally {
-    releaseReset();
-    await page.unroute('**/api/view*', delayReset);
-  }
-  pass('Reset moves the band to the dataset default before the delayed API response arrives');
+    await pill.click(); const started = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/view');
+    await periodPanel.getByRole('button', { name: 'Reset', exact: true }).click(); await started;
+    assert.equal(delivered, false); assert.equal(await pill.textContent(), '24–30 Oct ▾');
+    assert.deepEqual(await page.locator('.band').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-valuetext'))), Array(3).fill('24 to 30 October'));
+    assert.equal(new URL(page.url()).searchParams.has('from'), false); releaseReset(); await ready();
+  } finally { releaseReset(); await page.unroute('**/api/view*', hold); }
+  pass('Reset updates every band and period pill before the held API response arrives');
 
-  let oldReleased;
-  const oldDone = new Promise((resolve) => { oldReleased = resolve; });
+  for (const metric of ['errorRate', 'p95Ms', 'costPerDay']) {
+    const chart = page.locator(`#chart-${metric}`); await chart.scrollIntoViewIfNeeded();
+    const box = await chart.boundingBox();
+    const scales = chartScales(box.width, 84, 30, 1);
+    await page.mouse.move(box.x + scales.x(3), box.y + 42); await page.mouse.down();
+    await page.mouse.move(box.x + scales.x(11), box.y + 42, { steps: 8 }); await page.mouse.up(); await ready();
+    assert.equal(new URL(page.url()).searchParams.get('from'), '2026-10-04');
+    assert.equal(new URL(page.url()).searchParams.get('to'), '2026-10-12');
+    await checkDayDots();
+    await open();
+  }
+  const chart = page.locator('#chart-errorRate'); await chart.scrollIntoViewIfNeeded(); const chartBox = await chart.boundingBox();
+  await page.mouse.move(chartBox.x + chartBox.width / 2, chartBox.y + 42);
+  assert.equal(await page.locator('[data-metric="errorRate"] .tooltip').isVisible(), true);
+  assert.match(await page.locator('[data-metric="errorRate"] .tooltip').textContent(), /Oct.*%/);
+  assert.equal(await page.locator('#chart-errorRate .hover-guide').getAttribute('visibility'), 'visible');
+  assert.equal(await page.locator('#chart-errorRate .hover-dot').getAttribute('r'), '2.5');
+  assert.equal(await chart.evaluate((node) => getComputedStyle(node).cursor), 'pointer');
+  const handle = page.locator('#chart-errorRate .handle-hit[data-edge="start"]');
+  const handleBox = await handle.boundingBox();
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + 42);
+  assert.equal(await handle.evaluate((node) => getComputedStyle(node).cursor), 'col-resize');
+  pass('Dragging each mini chart snaps inclusive dates; day dots, handles, hover guide and tooltip expose the picker');
+
+  await open(); const dataPill = page.locator('#data-pill'); await dataPill.click();
+  assert.equal(await dataPill.getAttribute('aria-expanded'), 'true'); assert.equal(await page.locator('.issue').count(), 6);
+  assert.equal(await page.locator('#coverage').textContent(), 'web-gateway: 6 of 7 days');
+  assert.equal(await page.locator('#coverage-dot').isVisible(), true);
+  assert.deepEqual(await page.locator('.issue').filter({ hasText: '19 Oct · web-gateway' }).locator('p').allTextContents(), ['19 Oct · web-gateway', 'no data', 'left blank']);
+  await checkCopy();
+  assert.equal(await page.locator('#cards').textContent().then((text) => text.includes('6 of 7')), false);
+  await page.locator('h1').click(); assert.equal(await page.locator('#data-panel').isVisible(), false);
+  assert.equal(await dataPill.evaluate((node) => node === document.activeElement), true);
+  await dataPill.click(); await page.keyboard.press('Escape'); assert.equal(await dataPill.evaluate((node) => node === document.activeElement), true);
+  await open('?service=auth-api&from=2026-10-15&to=2026-10-21&metric=p95Ms'); await dataPill.click();
+  assert.equal(await page.locator('#coverage').textContent(), 'auth-api: p95 6 of 7 days');
+  await page.keyboard.press('Escape'); await page.locator('[data-metric="errorRate"]').click();
+  assert.equal(await page.locator('#coverage-dot').isVisible(), false);
+  pass('Data popover has six issues and server metric-aware coverage; outside/Escape restore pill focus');
+
+  let oldDone;
+  const oldArrived = new Promise((resolve) => { oldDone = resolve; });
   const outOfOrder = async (route) => {
-    const response = await route.fetch();
-    const q = new URL(route.request().url()).searchParams.get('q');
+    const response = await route.fetch(), q = new URL(route.request().url()).searchParams.get('q');
     if (q === 'search') await new Promise((resolve) => setTimeout(resolve, 650));
-    await route.fulfill({ response });
-    if (q === 'search') oldReleased();
+    await route.fulfill({ response }); if (q === 'search') oldDone();
   };
-  await page.route('**/api/view?**', outOfOrder);
-  const oldStarted = page.waitForRequest((request) => new URL(request.url()).searchParams.get('q') === 'search');
-  await page.locator('#find').fill('search'); await oldStarted;
-  await page.locator('#find').fill('reports');
-  await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'All 1 services are steady.');
-  await oldDone;
-  await page.waitForTimeout(100);
-  assert.equal(await headline(), 'All 1 services are steady.');
-  assert.equal(await page.locator('.segment:not(.filtered)').getAttribute('data-service'), 'reports');
-  await page.unroute('**/api/view?**', outOfOrder);
-  pass('Slower older response cannot overwrite the newer filter, even when abort is ignored');
+  await open(); await page.route('**/api/view*', outOfOrder);
+  const started = page.waitForRequest((request) => new URL(request.url()).searchParams.get('q') === 'search');
+  await page.locator('#find').fill('search'); await started; await page.locator('#find').fill('reports'); await waitSelected('reports'); await oldArrived;
+  assert.equal(await page.locator('.centre-service').textContent(), 'reports');
+  await page.unroute('**/api/view*', outOfOrder);
+  const errorStart = failures.length;
+  await page.goto(`${base}/?from=2026-09-01`); await page.waitForFunction(() => document.body.dataset.status === 'error');
+  assert.equal(await page.locator('h1').textContent(), "Couldn't load the data.");
+  await checkCopy();
+  await page.getByRole('button', { name: 'Reset dates', exact: true }).click(); await ready();
+  assert.equal(await page.locator('h1').textContent(), 'search is getting worse.');
+  const failed = (route) => route.abort(); await page.route('**/api/view*', failed);
+  await page.locator('#find').fill('search'); await page.waitForFunction(() => document.body.dataset.status === 'error');
+  await checkCopy();
+  await page.unroute('**/api/view*', failed); await page.getByRole('button', { name: 'Retry', exact: true }).click(); await ready();
+  assert.equal(await page.locator('.centre-service').textContent(), 'search');
+  // Expected failed HTTP/fetch requests are checked above, and do not count as application console bugs.
+  const expectedFailures = failures.splice(errorStart).filter((text) => !/Failed to load resource|net::ERR_FAILED/.test(text));
+  failures.push(...expectedFailures);
+  pass('Obsolete responses cannot overwrite current selection; invalid-date Reset and failed-fetch Retry recover');
 
-  const checkChips = async (query) => {
-    await open(query);
-    const data = await (await fetch(`${base}/api/view${query}`)).json();
-    for (const metric of ['errorRate', 'p95Ms', 'costPerDay']) {
-      const coverage = data.summary.comparisonCoverage[metric];
-      const chip = page.locator(`[data-metric="${metric}"] .chip`);
-      assert.equal(await chip.textContent(), data.summary.previous ?
-        changeChip(metric, data.summary.period[metric], data.summary.previous[metric], coverage.comparable) : 'no earlier week');
-      assert.doesNotMatch(await chip.textContent(), /gap|\d+ of \d+ days/);
-    }
-    const geometry = await page.locator('#numbers [role="tab"]').evaluateAll((tabs) => tabs.map((tab) => {
-      const positions = ['.metric-label', '.metric-value', '.chip'].map((selector) => tab.querySelector(selector).getBoundingClientRect().top);
-      const chip = tab.querySelector('.chip'), range = document.createRange();
-      range.selectNodeContents(chip);
-      const column = tab.getBoundingClientRect(), text = range.getBoundingClientRect(), box = chip.getBoundingClientRect();
-      const label = tab.querySelector('.metric-label').getBoundingClientRect(), value = tab.querySelector('.metric-value').getBoundingClientRect();
-      const centre = (rect) => (rect.top + rect.bottom) / 2;
-      const rule = getComputedStyle(tab, '::after');
-      return { positions, row: column.toJSON(), nowrap: getComputedStyle(chip).whiteSpace === 'nowrap', lines: range.getClientRects().length,
-        fits: box.left >= column.left && box.right <= column.right + 1 && text.right <= column.right + 1 && chip.scrollWidth <= chip.clientWidth + 1,
-        rowFits: [label, value, box, text].every((rect) => rect.left >= column.left && rect.right <= column.right + 1 && rect.top >= column.top && rect.bottom <= column.bottom + 1) && tab.scrollWidth <= tab.clientWidth + 1,
-        rowAligned: label.right <= value.left && value.right <= box.left && Math.abs(box.right - column.right) < 1 &&
-          [label, value, box].every((rect) => Math.abs(centre(rect) - centre(column)) < 1),
-        hairline: getComputedStyle(tab).borderTopWidth === '1px',
-        leftRule: rule.width === '2px' && rule.left === '0px' && rule.top === '0px' && rule.bottom === '0px' && rule.backgroundColor === getComputedStyle(tab).color };
-    }));
-    assert.ok(geometry.every((tab) => tab.nowrap && tab.lines === 1), `Chip wrapping at ${page.viewportSize().width}px: ${query}`);
-    assert.ok(geometry.every((tab) => tab.fits), `Chip overflow at ${page.viewportSize().width}px: ${query}`);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `Overflow at ${page.viewportSize().width}px: ${query}`);
-    if (page.viewportSize().width < 520) {
-      const tablist = await page.locator('#numbers [role="tablist"]').boundingBox();
-      assert.ok(geometry.every((tab, index) => tab.row.height >= 56 && Math.abs(tab.row.left - tablist.x) < 1 &&
-        Math.abs(tab.row.width - tablist.width) < 1 && (index === 0 || Math.abs(tab.row.top - geometry[index - 1].row.bottom) < 1)), 'Tabs must stack as full-width rows');
-      assert.ok(geometry.every((tab) => tab.rowFits && tab.rowAligned), `Row content does not fit or align at ${page.viewportSize().width}px: ${query}`);
-      assert.ok(geometry.slice(1).every((tab) => tab.hairline), 'Rows must have hairline separators');
-      assert.ok(geometry[0].leftRule, 'Selected row must have a left rule');
-    } else {
-      for (let row = 0; row < 3; row += 1) {
-        assert.ok(geometry.every((tab) => Math.abs(tab.positions[row] - geometry[0].positions[row]) < 1), `Number row ${row} misaligned at ${page.viewportSize().width}px`);
-      }
-    }
-    const note = page.locator('#numbers .comparison-note');
-    if (!query || query === '?service=web-gateway') {
-      assert.equal(await note.isVisible(), true);
-      assert.equal(await note.textContent(), '◆ web-gateway has no data for 19 Oct, so its comparison uses 6 of 7 days.');
-      assert.equal(await note.evaluate((node) => {
-        const tabs = node.previousElementSibling;
-        return tabs.getAttribute('role') === 'tablist' &&
-          Math.abs(node.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom - 12) < 1 &&
-          getComputedStyle(node).fontSize === '13px' &&
-          getComputedStyle(node).color === getComputedStyle(document.querySelector('.metric-label')).color &&
-          getComputedStyle(node.querySelector('.comparison-marker')).color !== getComputedStyle(node).color;
-      }), true);
-    } else if (query === '?service=auth-api&from=2026-10-15&to=2026-10-21') {
-      assert.equal(await note.isVisible(), true);
-      assert.equal(await note.textContent(), '◆ auth-api has no p95 for 15 Oct, so its p95 comparison uses 6 of 7 days.');
-    } else {
-      assert.equal(await note.isVisible(), false);
-    }
-  };
-  for (const width of [320, 360, 375, 519, 520, 960, 1440]) {
-    await page.setViewportSize({ width, height: width < 960 ? 812 : 900 });
-    await checkChips('');
-    await checkChips('?service=web-gateway');
-    await checkChips('?service=auth-api&from=2026-10-15&to=2026-10-21');
-    await checkChips('?service=search');
-    await checkChips('?from=2026-10-01&to=2026-10-07');
-    if (width < 520) {
-      await page.locator('[data-metric="errorRate"]').focus();
-      for (const [key, metric] of [['ArrowDown', 'p95Ms'], ['ArrowRight', 'costPerDay'], ['ArrowDown', 'errorRate'], ['ArrowUp', 'costPerDay'], ['ArrowLeft', 'p95Ms'], ['ArrowUp', 'errorRate']]) {
-        await page.keyboard.press(key);
-        assert.equal(await page.locator('[role="tab"][aria-selected="true"]').getAttribute('data-metric'), metric);
-        assert.equal(await page.locator('[role="tab"][tabindex="0"]').evaluate((node) => node === document.activeElement), true);
-        assert.equal(new URL(page.url()).searchParams.get('metric') || 'errorRate', metric);
-      }
-    }
-  }
-  pass('Below 520px tabs stack with fitting inline chips and four-arrow navigation; wider columns align; shared gap note follows the tablist');
-
-  await page.setViewportSize({ width: 375, height: 812 }); await open();
-  const pairs = await page.locator('.reason-pair').evaluateAll((nodes) => nodes.map((node) => {
-    const range = document.createRange(); range.selectNodeContents(node);
-    return { text: node.textContent, nowrap: getComputedStyle(node).whiteSpace === 'nowrap',
-      tops: [...range.getClientRects()].map((rect) => rect.top) };
-  }));
-  assert.deepEqual(pairs.map((pair) => pair.text), ['errors 0.84% → 2.70%', 'p95 336 ms → 1.1 s']);
-  assert.ok(pairs.every((pair) => pair.nowrap && pair.tops.every((top) => Math.abs(top - pair.tops[0]) < 1)));
-  pass('At 375px each complete reason pair stays on one line');
-
-  for (const width of [375, 1440]) {
-    await page.setViewportSize({ width, height: width < 960 ? 812 : 900 });
-    for (const query of ['', '?service=search']) {
+  for (const width of [320, 375, 1024, 1440]) {
+    await page.setViewportSize({ width, height: width < 1024 ? 812 : 1000 });
+    for (const query of ['', '?service=search', '?service=reports', '?q=xyz', '?from=2026-10-01&to=2026-10-30']) {
       await open(query);
-      const data = await (await fetch(`${base}/api/view${query}`)).json();
-      const chart = page.locator('#trend-chart');
-      await chart.scrollIntoViewIfNeeded();
-      const box = await chart.boundingBox();
-      const maximum = Math.max(...data.services.flatMap((service) => service.days.map((day) => day.errorRate ?? 0)));
-      const scales = chartScales(box.width, box.height, 30, maximum);
-      // Low and high values exercise both vertical edges; first/last days exercise the horizontal flip.
-      for (const index of [0, 29]) {
-        const x = scales.x(index), highest = Math.max(...data.services.map((service) => service.days[index].errorRate ?? 0));
-        const y = scales.y(highest);
-        await page.mouse.move(box.x + x + (index === 0 ? 1 : -1), box.y + y);
-        const tooltip = page.locator('.tooltip'); await tooltip.waitFor({ state: 'visible' });
-        const tip = await tooltip.boundingBox();
-        const point = { x: box.x + x, y: box.y + y };
-        assert.equal(point.x >= tip.x && point.x <= tip.x + tip.width && point.y >= tip.y && point.y <= tip.y + tip.height, false, `Tooltip covers hovered point: ${width}px ${query} day ${index + 1}`);
-        const expectedTop = y - scales.top > scales.bottom - y ? scales.top : scales.bottom - tip.height;
-        assert.ok(Math.abs(tip.y - box.y - expectedTop) < 1, 'Tooltip must use the farther vertical edge');
-        assert.ok(tip.x >= box.x && tip.x + tip.width <= box.x + box.width + 1, 'Tooltip stays inside horizontally');
-        if (width === 1440) assert.ok(index === 0 ? tip.x > point.x : tip.x + tip.width < point.x, 'Tooltip flips across the crosshair');
-      }
+      await checkCopy(); await checkDayDots();
+      const overflow = await page.evaluate(() => {
+        const viewport = window.innerWidth;
+        const offenders = [...document.querySelectorAll('.workspace, .ring, .ring-drawing, .ring-centre, .centre-detail, .cards, .card, .metric-value, .chip:not([hidden]), .reason-values, .title, .pill, .ranking-row')].filter((node) => {
+          const box = node.getBoundingClientRect();
+          return box.width && (box.left < -1 || box.right > viewport + 1 || node.scrollWidth > node.clientWidth + 1);
+        }).map((node) => ({ element: `${node.tagName.toLowerCase()}#${node.id}.${node.className}`,
+          text: node.matches('.metric-value, .chip') ? node.textContent : undefined,
+          width: node.getBoundingClientRect().width, right: node.getBoundingClientRect().right,
+          scroll: node.scrollWidth, client: node.clientWidth }));
+        return { page: document.documentElement.scrollWidth > viewport, offenders };
+      });
+      assert.deepEqual(overflow, { page: false, offenders: [] }, `Overflow at ${width}px ${query}`);
+      const heavy = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((node) =>
+        [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim()) && Number(getComputedStyle(node).fontWeight) >= 600).map((node) => node.className));
+      assert.deepEqual(heavy, [], `Heavy text at ${width}px`);
     }
+    await open();
+    if ([375, 1440].includes(width)) await page.screenshot({ path: new URL(width === 375 ? 'mobile.png' : 'desktop.png', shots).pathname, fullPage: true });
+    await page.locator('#data-pill').click();
+    await checkCopy();
+    assert.equal(await page.locator('#data-panel').evaluate((node) => node.getBoundingClientRect().left >= 0 && node.getBoundingClientRect().right <= window.innerWidth), true);
   }
-  pass('Fleet and single-service tooltips use the farther edge, avoid hovered points and flip horizontally');
-
-  await open('?q=xyz');
-  assert.equal(await page.locator('.scope').textContent(), 'No match · 24–30 Oct');
-  assert.equal(await headline(), 'No service or region matches “xyz”.');
-  assert.deepEqual(await page.locator('.metric-value').allTextContents(), ['—', '—', '—']);
-  assert.equal(await page.locator('.chip').count(), 0);
-  assert.equal(await page.locator('#numbers .comparison-note').isVisible(), false);
-  assert.equal(await page.locator('.segment.filtered').count(), 8);
-  assert.equal(await page.locator('#chart path[data-service]').count(), 0);
-  await page.locator('#find').fill('');
-  await page.waitForFunction(() => document.querySelectorAll('.chip').length === 3);
-  pass('No match has its own scope, unavailable values, empty chart and no chips; clearing restores chips');
-
-  await open();
-  await page.locator('#footer summary').click();
-  assert.equal(await page.locator('.issue').count(), 6);
-  assert.equal(await page.locator('#footer summary').textContent(), '6 data issues handled');
-  for (const width of [320, 375, 960, 1440]) {
-    await page.setViewportSize({ width, height: width < 960 ? 812 : 900 });
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `Overflow at ${width}`);
-  }
-  pass('Six footer issues; no horizontal overflow at 320/375/960/1440');
-
-  for (const colorScheme of ['light', 'dark']) {
-    await page.emulateMedia({ colorScheme });
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
-      await page.setViewportSize(viewport); await open();
-      assert.equal(await headline(), 'search is getting worse.');
-      assert.equal(await page.locator('.segment').count(), 8);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-      if (colorScheme === 'light' && viewport.width === 375) await page.screenshot({ path: new URL('mobile.png', shots).pathname, fullPage: true });
-      if (colorScheme === 'dark' && viewport.width === 1440) await page.screenshot({ path: new URL('dark.png', shots).pathname, fullPage: true });
-    }
-  }
-  pass('Desktop and mobile in light and dark; screenshots saved');
-  assert.deepEqual(failures, [], 'Console errors, warnings or uncaught errors');
-  pass('No console errors or warnings');
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' }); await open();
+  await checkAtmosphere();
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
+  assert.equal(await page.locator('.card').first().evaluate((node) => getComputedStyle(node).borderRadius), '28px');
+  pass('Single action count, tinted chips, 30 period-aware dots per card; two static blobs; no overflow at 320/375/1024/1440');
+  assert.deepEqual(failures, [], 'Console warnings, errors or uncaught errors'); pass('No unexpected console output');
   console.log(`check:ui: ${passes.length} groups passed, 0 failed`);
 } finally {
-  await browser?.close();
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
+  await browser?.close(); server.closeAllConnections(); await new Promise((resolve) => server.close(resolve));
 }
