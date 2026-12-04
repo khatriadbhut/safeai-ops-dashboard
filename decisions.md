@@ -41,3 +41,98 @@ Compare the last 7 days with the 7 before them, per service. Flag when:
 Thresholds are relative to each service's own baseline, so `reports` (always ≈1 s p95) isn't
 flagged just for being slow. In this data it catches `search`: error rate 0.6% → 3.6% and
 p95 250 ms → 1.4 s from about 2026-10-20.
+
+## D6. Invalid fields and duplicate identity (Builder)
+Reject rows at their first invalid identity/count/region field; counts must be safe non-negative integers and errors cannot exceed requests. Invalid optional cost/latency becomes null with a note. Missing issue dates/services are null; IDs are deterministic for the same input.
+Compare the seven source fields after service normalisation, before optional-value repairs, to distinguish duplicates from conflicting rows. Keep the first valid identity/count/region row; detect gaps over the accepted rows' full date span, including service boundaries. This avoids fabricated counts and hidden repairs.
+
+## D7. Probable service matching (Builder)
+Among other services missing that date, choose the closest median requests/p95/cost profile by mean squared relative distance, scaled per field by max(candidate, median, 1); ignore unavailable dimensions, break ties alphabetically. This compares different units fairly and stays a suggestion, never a relabelling.
+
+## D8. Trend coverage, improvement and onset (Builder)
+Require all seven dates in both comparison windows; otherwise return steady with an insufficient-data explanation. Better uses D5's thresholds in reverse, and worse takes priority if indicators disagree; unavailable metrics do not trigger changes.
+Since is the first consecutive asOf date whose rolling D5 comparison is worse, stopping at a steady/better/incomplete comparison. It describes a reproducible detection run, not a guessed incident start.
+
+## D9. API shapes, ranges and precision (Builder)
+Services, usage and issues routes return arrays; overview service entries have summary fields plus a weekOverWeek object, and alerts contain worse trend objects. Summaries use requests/errors/errorRate/costUsd/p95Ms; p95Ms is the request-weighted mean of daily p95s, not a combined percentile. Zero-request rates and unavailable latency/cost are null; an empty cost total is zero.
+Ranges are inclusive and default to the dataset bounds; empty filters mean all data, service filters normalise like source names, and q searches service/region. Latest-date trends ignore the display range. JSON rounds rates to eight decimals and other fractional numbers to two; maths stays unrounded.
+
+## D10. HTTP and static boundaries (Builder)
+Validate recognised filters on every API route, return JSON errors (405 for non-GET), and permit unknown query keys for forward compatibility. Reject decoded traversal segments/backslashes and paths or symlinks outside public; missing files/routes are 404. Health reports status, asOf, cleaned row count and issue count, with no environment values.
+
+## D11. Local server binding (Builder)
+Bind the command-line server to 127.0.0.1, using PORT or 3000, and print that exact URL. This take-home runs locally; it does not need to accept connections from other machines.
+
+## D12. Principle: nothing added without a measured need (Lead)
+The dataset is 31 KB / 241 rows. No database, cache, framework, bundler or chart library unless a
+measurement shows a need. Boot-time cleaning cost is measured and recorded (D21).
+
+## D13. UI = four elements, each doing several jobs (Lead; full spec in docs/UX.md)
+E1 sentence (alert + the three numbers), E2 find field (search + service filter), E3 shared timeline
+(date range + comparison period), E4 service × day matrix (overview, trend, drill-down, data notes).
+Why: the lead has 10 minutes; a quiet morning should take 0 clicks and a bad one 1 click. Dropdowns,
+date pickers, KPI cards, chart sections and a data-quality panel were removed and their jobs folded
+into the four elements (table in docs/UX.md).
+
+## D14. The three numbers (Lead)
+Services needing action · error rate · spend, for the selected period vs the same-length period
+before it. Default period = last 7 days, which makes it week-over-week and cancels the weekend dip (R6).
+
+## D15. Matrix shading is relative to each service's own normal (Lead)
+Cell shade = the day's value vs that service's first-14-day median. A fixed scale would paint
+`reports` (always ~1 s p95) red every day and hide the real regression in `search`.
+
+## D16. Visual + charts (Lead)
+OS light/dark, greys + one red scale + one amber, tabular figures, no cards/shadows. Hand-written
+inline SVG (D6). Filter state in the URL query string so a link reproduces the view.
+
+## D17. Reuse the owner's ring for loading and fleet status (Owner asked, Lead decided where)
+One 14 px ring + 1–3 words: spins while loading, then stops and shows one segment per service
+(grey steady / red needs action) at the start of the summary sentence; clicking a red segment
+focuses that service. Not used anywhere else: no other waits or states exist on this page.
+
+## D18. Design review by a Claude agent, all 8 changes accepted (Lead)
+Filter = the find field's text, and every number follows the visible rows; period drawn as a
+handled band with a caption; alert line anchored "as of" the latest date while the numbers line
+follows the period; coverage stated when days/values are missing (rates on available days, spend as
+per-day average, so web-gateway's missing 19 Oct can't fake a drop); `<details>` issue list instead
+of a pulse; one tab stop per row; pointer events + touch-action on the axis only; sortable headers
+with flagged rows pinned. One deviation from the reviewer: a window with a gap is still compared
+(with the coverage stated) instead of marked "can't compare", because rates and per-day averages
+stay valid with 6 of 7 days.
+
+## D19. Agent orchestration: only the agents the work needs (Owner asked, Lead designed)
+| Step | Agent | Job |
+|---|---|---|
+| 1 | GPT-6.1 Sol (Codex, high) | Phase 1: data cleaning, API, tests |
+| 2 | GPT-6 Astra (Codex, medium, read-only) | Short review of phase 1 against decisions.md |
+| 3 | GPT-6.1 Sol | Phase 2: Astra fixes, API for the UX spec, frontend |
+| 4a | Claude Opus subagent | Real-browser check of the page against docs/UX.md |
+| 4b | GPT-6 Astra | Final code review (correctness, one-command run, no secrets) |
+| 5 | GPT-6.1 Sol | Phase 3: fixes from 4a/4b, README |
+Lead (Claude) writes specs and decisions, verifies every output, and commits. All code is written by
+Codex. Builds run one at a time (two builders in one small repo would conflict); only reviews run
+in parallel. Reviewers get file paths and a word limit, not chat history, to keep tokens low.
+
+## D20. Every decision is logged here, by whoever makes it (Owner)
+Builder and reviewers are told to append their own decisions; the Lead merges reviewer advice and
+records accept/reject with the reason.
+
+## D21. Measured: cleaning costs ~6 ms at boot (Lead)
+`cleanRecords` on the real file: 6.2 ms, 241 rows in, 239 out, 6 issues. Load + clean once at boot,
+hold in memory, compute per request. No cache, database or precomputation: nothing to optimise (D12).
+
+## D22. Builder's D8 conflicts with D18 on gaps, D18 wins (Lead)
+Phase 1 returns "steady, insufficient data" when either 7-day window misses a day, which silently
+drops web-gateway from trend checks for two weeks after 19 Oct. Changed in phase 2: compare on the
+days that exist (rates, request-weighted p95, per-day cost) and report coverage, e.g. 6 of 7 days.
+Only a window with fewer than 4 days of data counts as insufficient.
+
+## D23. "Since" means when it started, not when the detector first fired (Lead)
+Phase 1's `since` = 23 Oct (first day a rolling 7-vs-7 comparison went "worse"). An ops lead reads
+"since" as "when did it start". Phase 2: onset = first day of the current unbroken run where the
+daily error rate or p95 is past D5's ratio vs the service's first-14-day median. For search: 21 Oct.
+
+## D24. Alert reasons in numbers, not rule text (Lead)
+"Error rate rose enough to cross both thresholds" says nothing to an ops lead. Reasons become
+"errors 0.84% → 2.70%" / "p95 336 ms → 1.1 s". Rule text stays in this file, not on the page.
