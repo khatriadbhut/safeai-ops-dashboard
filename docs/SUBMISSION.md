@@ -1,6 +1,9 @@
 # Submission draft
 
-Repository and live links are not yet published. Do not treat this draft as a submitted application.
+Repository: https://github.com/khatriadbhut/safeai-ops-dashboard
+
+The repository is public; its README was verified accessible without authentication. A live deployment
+is not included: the brief accepts a public repository alone. This draft is not a submitted application.
 
 ## What did you build?
 

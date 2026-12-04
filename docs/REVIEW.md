@@ -43,4 +43,4 @@ The independent data check also found that the exact service filter was validate
 
 ## Verification limits
 
-This is a fixed-fixture local take-home, not a production ingestion service. Manual screen-reader testing and physical-device touch testing were not performed. Browser checks used Chrome rather than a cross-browser matrix. No claim is made that the weighted daily p95 is a combined percentile. Final public-link access and employer submission must be verified separately after publication.
+This is a fixed-fixture local take-home, not a production ingestion service. Manual screen-reader testing and physical-device touch testing were not performed. Browser checks used Chrome rather than a cross-browser matrix. No claim is made that the weighted daily p95 is a combined percentile. The public repository README was verified accessible without authentication after publication. Employer submission remains pending with the applicant.
