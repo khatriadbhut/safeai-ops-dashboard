@@ -11,7 +11,7 @@ A dependency-free operations dashboard with a small Node API, service/region fil
 
 ## How did you use the coding agent?
 
-I used Codex for implementation and tests against a written brief and UI spec, then ran independent data checks and Astra review. Review caught misleading “steady” labels for short ranges and apparent savings from missing cost data; those behaviours were corrected and covered by regression tests.
+Claude orchestrated: it profiled the data, wrote the specs (docs/UX.md) and decisions.md, and checked every round with tests and screenshots. Codex (gpt-6.1-sol) wrote all the code and tests; gpt-6-astra and a Claude agent reviewed it. I made the UI calls and threw away two UI versions (a day-by-service grid, then a status-only ring) before the final one. Review caught a mislabelled row counting against the wrong service, a keyboard focus bug and a misleading coverage note; each was fixed with a test.
 
 ## What would you change with more time?
 
