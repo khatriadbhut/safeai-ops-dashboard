@@ -1,6 +1,21 @@
 import { addDays, isIsoDate } from './dates.js';
 
 const FIELDS = ['date', 'service', 'region', 'requests', 'errors', 'p95_ms', 'cost_usd'];
+const ACTIONS = Object.freeze({
+  'invalid-input': 'Left out of totals.',
+  'invalid-row': 'Left out of totals.',
+  'invalid-date': 'Left out of totals.',
+  'missing-service': 'Left out of totals.',
+  'invalid-count': 'Left out of totals.',
+  'errors-exceed-requests': 'Left out of totals.',
+  'invalid-region': 'Left out of totals.',
+  'invalid-cost': 'Left out of totals.',
+  'missing-p95': 'Excluded from latency.',
+  'invalid-p95': 'Excluded from latency.',
+  duplicate: 'Counted once.',
+  conflict: 'Left out of totals.',
+  'missing-day': 'Left blank, not filled in.',
+});
 const PROFILE_FIELDS = ['requests', 'p95_ms', 'cost_usd'];
 
 function validNumber(value) {
@@ -52,8 +67,7 @@ function addMissingDays(rows, report) {
     for (let date = first; ; date = addDays(date, 1)) {
       if (!dates.has(date)) {
         report('missing-day', 'warn', { date, service },
-          `No row for ${service} on ${date}. This day is missing from the totals.`,
-          'Left the gap. Check the source data; no values were invented.');
+          `No row for ${service} on ${date}. This day is missing from the totals.`);
       }
       if (date === last) break;
     }
@@ -61,7 +75,7 @@ function addMissingDays(rows, report) {
 }
 
 function issueReporter(issues) {
-  return function report(kind, severity, record, message, action) {
+  return function report(kind, severity, record, message) {
     const issue = {
       id: `issue-${issues.length + 1}`,
       kind,
@@ -69,9 +83,7 @@ function issueReporter(issues) {
       date: isIsoDate(record?.date) ? record.date : null,
       service: typeof record?.service === 'string' ? record.service.trim().toLowerCase() || null : null,
       message,
-      action: kind === 'duplicate' ? 'Counted once.'
-        : kind === 'missing-day' ? 'Left blank, not filled in.'
-        : kind.endsWith('p95') ? 'Excluded from latency.' : 'Left out of totals.',
+      action: ACTIONS[kind],
       cell: {
         service: typeof record?.service === 'string' ? record.service.trim().toLowerCase() || null : null,
         date: isIsoDate(record?.date) ? record.date : null,
@@ -84,35 +96,30 @@ function issueReporter(issues) {
 
 function normaliseRecord(entry, report) {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-    report('invalid-row', 'warn', null, 'A source row is not an object.', 'Excluded this row.');
+    report('invalid-row', 'warn', null, 'A source row is not an object.');
     return null;
   }
   if (!isIsoDate(entry.date)) {
-    report('invalid-date', 'warn', entry, 'A row has a missing or invalid calendar date.',
-      'Excluded this row. Supply a date in YYYY-MM-DD form.');
+    report('invalid-date', 'warn', entry, 'A row has a missing or invalid calendar date.');
     return null;
   }
   if (typeof entry.service !== 'string' || !entry.service.trim()) {
-    report('missing-service', 'warn', entry, `A row on ${entry.date} has no service name.`,
-      'Excluded this row. Check its service name.');
+    report('missing-service', 'warn', entry, `A row on ${entry.date} has no service name.`);
     return null;
   }
   const record = { ...entry, service: entry.service.trim().toLowerCase() };
   const label = `${record.service} on ${record.date}`;
   if (!Number.isSafeInteger(record.requests) || record.requests < 0 ||
       !Number.isSafeInteger(record.errors) || record.errors < 0) {
-    report('invalid-count', 'warn', record, `Requests or errors for ${label} are not valid non-negative whole numbers.`,
-      'Excluded this row. Check its counts.');
+    report('invalid-count', 'warn', record, `Requests or errors for ${label} are not valid non-negative whole numbers.`);
     return null;
   }
   if (record.errors > record.requests) {
-    report('errors-exceed-requests', 'warn', record, `Errors exceed requests for ${label}.`,
-      'Excluded this row. Check both counts.');
+    report('errors-exceed-requests', 'warn', record, `Errors exceed requests for ${label}.`);
     return null;
   }
   if (typeof record.region !== 'string' || !record.region.trim()) {
-    report('invalid-region', 'warn', record, `The region is missing for ${label}.`,
-      'Excluded this row. Check its region.');
+    report('invalid-region', 'warn', record, `The region is missing for ${label}.`);
     return null;
   }
   return record;
@@ -123,15 +130,13 @@ function repairOptionalValues(record, report) {
   const label = `${record.service} on ${record.date}`;
   if (!validNumber(row.cost_usd)) {
     row.cost_usd = null;
-    report('invalid-cost', 'warn', record, `Cost is missing, negative or not a finite number for ${label}.`,
-      'Set cost to null. Kept requests, errors and latency; check the source cost.');
+    report('invalid-cost', 'warn', record, `Cost is missing, negative or not a finite number for ${label}.`);
   }
   if (!validNumber(row.p95_ms)) {
     row.p95_ms = null;
     const missing = record.p95_ms === null || record.p95_ms === undefined;
     report(missing ? 'missing-p95' : 'invalid-p95', missing ? 'info' : 'warn', record,
-      `Latency is ${missing ? 'missing' : 'invalid'} for ${label}.`,
-      'Kept the row with null latency. Excluded it from latency averages.');
+      `Latency is ${missing ? 'missing' : 'invalid'} for ${label}.`);
   }
   return row;
 }
@@ -156,8 +161,7 @@ export function cleanRecords(raw) {
   const conflicts = [];
   const report = issueReporter(issues);
   if (!Array.isArray(raw)) {
-    report('invalid-input', 'warn', null, 'The source data is not a list of daily rows.',
-      'Excluded the input. Supply a JSON array.');
+    report('invalid-input', 'warn', null, 'The source data is not a list of daily rows.');
     return { rows, issues };
   }
   for (const entry of raw) {
@@ -168,12 +172,10 @@ export function cleanRecords(raw) {
     const previous = seen.get(key);
     if (previous) {
       if (FIELDS.every((field) => Object.is(previous[field], record[field]))) {
-        report('duplicate', 'info', record, `An identical row for ${label} appeared again. Counted once.`,
-          'Kept the first copy.');
+        report('duplicate', 'info', record, `An identical row for ${label} appeared again. Counted once.`);
       } else {
         const issue = report('conflict', 'warn', record,
-          `A second row for ${label} has different values after service names were normalised.`,
-          'Quarantined the later row. Check its source label before including it.');
+          `A second row for ${label} has different values after service names were normalised.`);
         conflicts.push({ record, issue });
       }
       continue;

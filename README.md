@@ -1,77 +1,69 @@
 # Morning operations
 
-A small operations dashboard for the SafeAI full-stack take-home: thirty days, eight services, and one question: **does anything need attention?**
+Thirty days, eight services, ten minutes: **does anything need me today, and why?**
 
 ## Run
 
-Use **Node.js 22 or newer** (verified on 22.22.3), then run from this directory:
+With Node.js ≥20, run `npm start`, then open **http://127.0.0.1:3000**. No install, build, account or environment file. Optional `PORT` changes the loopback port. Verified with Node 22.22.3.
 
-```sh
-npm start
-```
+## Test
 
-Open **http://127.0.0.1:3000**. No install, build, account, or environment file is needed. An optional `PORT` environment variable changes the port. The server binds to loopback; it is intended for local review.
+`npm test` runs the dependency-free data, API and frontend unit tests.
 
-Run the automated data and HTTP checks with:
+Optional `npm run check:ui` runs headless Chromium checks when Playwright is locally resolvable; otherwise it prints setup instructions and exits successfully. To enable it, install Playwright locally (`npm install --no-save --package-lock=false playwright`) and run `npx playwright install chromium`. The script uses installed Chrome if downloaded Chromium is absent. Screenshots go to `.codex-runs/shots/`.
 
-```sh
-npm test
-```
+## What the page answers
 
-## What to try
+The headline identifies **search getting worse**, since **21 Oct**, with before/after errors and latency. It always describes the latest week in the data, ending 30 Oct 2026. The ring shows each service's selected-period value and latest status; select a segment or headline name to inspect a service, and its centre to return.
 
-- The first sentence identifies **search** getting worse, using the latest date in the supplied data (30 October 2026). Select its name to see its daily charts.
-- Type a service or region in the filter. Escape or the clear button restores the fleet. Press `/` outside an input to focus search.
-- Drag the timeline selection or either handle. With the band focused, Left/Right moves it; Shift+Left/Right changes its length. The last seven days are selected initially.
-- Select Errors, p95, or Cost to sort and change the matrix shading. Services needing attention stay first.
-- Open the data notes to see every issue and how it was handled. The URL preserves the filter, range, sort, and expanded service.
+Find matches service or region; `/` focuses it and Escape clears it. The three numbers switch the ring and chart metric. Drag the chart's band or handles to change the inclusive period; arrows move it, Shift+arrows resize, Home/End jump. The URL preserves filters, service, metric and dates; Back/Forward restores them. Open the footer for every source note.
 
-## Reading the numbers
+Error rate is errors / requests. Period p95 is the **request-weighted mean of reported daily p95s**, not a combined percentile. An alert needs ≥1.5× and +0.2 percentage points in errors, or ≥1.3× and +50 ms in p95, across windows with at least four reported days each. Daily threshold dots compare with the service's first-fourteen-day median. Spend/day sums each service's average over reported cost days; an unavailable service stays unknown. Chips state incomplete observation counts, with missing service/day details on hover. A full preceding calendar window is required for comparison.
 
-The selected period controls the action count, error rate, and reported spend. The first-line **Fleet** alert always uses the latest seven days versus the preceding seven; **in view** identifies the filtered period status. These scopes are deliberately labelled separately.
+## Code map
 
-Error rate is total errors divided by total requests. Period latency is a **request-weighted mean of reported daily p95 values**, not a percentile of all requests. Matrix shading compares each service against its own first-fourteen-day median, so a consistently slow service is not automatically an incident.
-
-A service needs attention when either error rate increases at least 1.5 times and 0.2 percentage points, or latency increases at least 1.3 times and 50 ms. Both windows need at least four reported days; otherwise the service is **unassessed**. The onset date tracks the current unbroken daily run above the same thresholds against its initial median. These are transparent heuristics rather than an incident-management system.
-
-Spend is the sum of reported costs and is labelled partial when observations are missing. Its change compares the sum of each service's average cost per reported cost day, so a missing day cannot by itself imply savings. If any service has no cost observations in either window, the fleet comparison is unavailable. A missing cost is never converted to zero. A comparison also needs a full preceding calendar window of the same length.
+- `src/server.js` — loopback HTTP server, validation, static files; `/api/view`, `/api/services`, `/api/usage`, `/api/issues`, `/api/health`.
+- `src/data/clean.js` — immutable cleaning, quarantine, notes and the explicit issue-action map.
+- `src/data/dates.js` — UTC calendar validation and arithmetic.
+- `src/data/metrics.js` — thresholds, period windows, service/fleet metrics, latest headline and stable ring order.
+- `public/index.html` — page structure and inline ring favicon.
+- `public/styles.css` — literal v3 tokens, light/dark themes and responsive layout.
+- `public/js/main.js` — orchestration and refresh debounce.
+- `public/js/state.js` — the sole URL/state owner and history restoration.
+- `public/js/api.js` — abortable view requests and stale-response protection.
+- `public/js/format.js` — display formatting and safe DOM constructors.
+- `public/js/ring.js` — stable service segments and keyboard selection.
+- `public/js/brief.js` — scope, latest headline, reasons and error recovery.
+- `public/js/numbers.js` — metric tabs, values and comparison chips.
+- `public/js/chart.js` — persistent SVG, geometry, range interactions and crosshair notes.
+- `public/js/footer.js` — all six source issues and actions.
+- `test/clean.test.js` — R1–R7 and malformed-input regressions.
+- `test/metrics.test.js` — aggregation, thresholds, onset, coverage and unknown costs.
+- `test/api.test.js` — HTTP behavior, boundaries and the full view contract.
+- `test/frontend.test.js` — formatting, URL state, chart geometry and controlled request races.
+- `scripts/check-ui.mjs` — optional real-browser checks and screenshots.
+- `data/service-usage.json` — the unchanged supplied fixture.
 
 ## Data rough edges
 
-The original file is preserved at `data/service-usage.json`. Cleaning accepts **239 of 241 rows** and reports **six issues**:
+Cleaning retains **239 of 241 rows** and reports **six issues**. This take-home assumes the supplied nonempty daily fixture, one accepted row per service/date and one region per service.
 
-| Source issue | Handling |
-| --- | --- |
-| Exact duplicate payments-api record on 12 Oct | Count once. |
-| Conflicting `Payments-API` record on 19 Oct | Normalise its name, quarantine the conflicting row. Its profile suggests web-gateway, but do not relabel on a guess. |
-| Missing web-gateway record on 19 Oct | Leave a visible gap; do not interpolate. |
-| Negative search cost on 9 Oct | Keep the usage counts, mark cost unavailable. |
-| Missing media-resize latency on 5 Oct | Retain usage and cost; exclude the missing latency. |
-| Missing auth-api latency on 15 Oct | Retain usage and cost; exclude the missing latency. |
+| Rule | Rough edge | What we did |
+| --- | --- | --- |
+| R1 | Duplicate payments-api, 12 Oct | Count once; retain a note. |
+| R2 | Conflicting `Payments-API`, 19 Oct | Normalise names, quarantine the later row; suggest web-gateway without relabelling. |
+| R3 | Missing web-gateway, 19 Oct | Leave a chart gap; report coverage, never interpolate. |
+| R4 | Negative search cost, 9 Oct | Null cost only; retain usage and latency. |
+| R5 | Missing media-resize p95, 5 Oct; auth-api p95, 15 Oct | Keep both rows; exclude only unavailable latency. |
+| R6 | Weekend traffic dips | Treat as normal; default comparisons use whole seven-day windows. |
+| R7 | Whole-number costs | Accept as valid numbers. |
 
-Weekend traffic dips are normal in this fixture. Default comparisons use whole weeks. Daily cells, chart gaps, coverage text, and expandable notes expose incomplete data.
+See [decisions.md](decisions.md) for the rules and [docs/REVIEW.md](docs/REVIEW.md) for verification.
 
-## Implementation
+## How the coding agents were used
 
-There are no runtime dependencies or build step. `src/data/clean.js` cleans the source once at startup; `src/data/metrics.js` computes metrics in pure functions. `src/server.js` serves read-only JSON and the static frontend in `public/`. The frontend renders one `/api/view` response per filter/range change; sorting uses that same response.
+Claude orchestrated and wrote the specs/decisions; Codex gpt-6.1-sol wrote the code; gpt-6-astra and a Claude agent reviewed; the owner made UI calls. The final builder refactor implements review resolutions D36 and checks D37. No application dependencies were added.
 
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/view?q=search&from=2026-10-24&to=2026-10-30` | Page data: period, comparison, histories, fleet alert, coverage, notes. |
-| `GET /api/overview` | Dataset totals and latest service trends. |
-| `GET /api/usage` | Clean daily records. |
-| `GET /api/services` | Sorted service names. |
-| `GET /api/issues` | Source-data notes and actions. |
-| `GET /api/health` | Loaded dataset date, row count, and issue count. |
+## What I'd change
 
-View, usage, and overview support `q`, inclusive `from`/`to`, and an exact `service` filter. Invalid dates, reversed ranges, and unknown services return JSON errors. View dates must fall inside the dataset. Resource totals allow ranges with no data. The fixture is a fixed, nonempty daily dataset, with one accepted record per service and date; this is not a general ingestion pipeline for arbitrary replacement schemas or multiple regions per service.
-
-## Checks and agent use
-
-Codex implemented the data layer, API, tests, and frontend against the written brief and UI spec. A separate agent independently reconciled the source arithmetic and 3,255 date/filter combinations. Astra reviewed the source and found misleading short-range status and missing-cost comparisons; both were corrected with regression tests. The design decisions and review resolutions are recorded in `decisions.md`.
-
-Verification on 4 December 2026: **93 automated tests passed**. Ten browser check groups passed in headless Chrome, including keyboard and pointer date changes, URL restoration, error recovery, and no horizontal overflow at six widths from 320 to 1440 pixels. Light, dark, and mobile screenshots were inspected. See `docs/REVIEW.md` for the check scope.
-
-## With more time
-
-I would validate these alert thresholds with an operations lead against a longer incident-labelled history, including how they want partial coverage to affect confidence. That would make the attention signal more useful than adding more charts.
+Validate these thresholds with an operations lead against longer, incident-labelled history, including how partial coverage should affect confidence.

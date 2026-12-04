@@ -217,3 +217,100 @@ denominator now counts assessed services only and disappears when there are none
 Automated tests: 93 passed. Local browser tooling and run logs remain ignored. README, a submission
 draft, and a verification record complete the reviewable deliverable. Employer submission remains
 with the applicant under the standing manual-submission instruction.
+
+## D35. UI v3: ring iteration + modern ops-dashboard layout (Owner asked, Lead designed; spec docs/UX.md)
+Owner rejected v1 (matrix) as poor. Lead's review of both iterations:
+- v1 matrix: every cell tinted pink against a median, so healthy services looked sick (no signal);
+  run-on header sentence with nested brackets; tiny ring read as a broken circle; period band a grey
+  box detached from rows; "↑ 0.84%" under a value read as a change, but it was the old value.
+- v2 big ring: strong hierarchy and a clear headline; chart doubled as range selector; numbers
+  doubled as metric switch. But the ring showed status only (no values, so comparing services
+  took 8 clicks), used invented aliases ("Notify", "Media"), and the fleet-average chart shrank
+  search's 3.6% into a 0.85% line.
+v3 keeps v2's ring + brief + numbers-as-switch + chart-as-range, and fixes it: full names and the
+period value on every segment, stable order, red only past thresholds, per-service lines in the
+"all" chart so the culprit shows at real size, crosshair tooltip, change chips. References: clean
+light "agent ops" boards on Pinterest (one primary chart with crosshair, big numerals + chips,
+narrated brief, ring summaries). Dribbble blocked by a bot check, not used.
+
+## D36. Full code review: Lead + Astra, agreed changes (Lead)
+1. Keyboard range changes lost focus because each refresh re-rendered the timeline (Astra). Band
+   updates instantly; refresh debounced; chart never unmounted; refresh never moves focus.
+2. Browser recomputed coverage/cost rules (Astra). Server returns every comparison, observation
+   count and partial flag; the browser only formats.
+3. clean.js ignored its `action` argument (Astra). One source: a single explicit action map.
+4. metrics.js `view()` was a 60-line function with a nested closure and `overview()` duplicated it
+   (Lead). Split into periodWindows / serviceView / fleetSummary; thresholds become one exported
+   THRESHOLDS; `observedDays` vs `expectedDays` vs per-metric observation counts named explicitly;
+   no argument-swapping trick; improvement reasons stay chronological (before → after).
+5. Delete /api/overview (Lead; Astra agreed): superseded by /api/view; supersedes D25's "keep it".
+   Behavioural assertions move to /api/view tests.
+6. app.js (584 lines, global mutable state) → ES modules with one state owner and a small
+   orchestration module: state.js (URL ↔ state, popstate), api.js (fetch, abort, request ordering),
+   format.js, ring.js, brief.js, numbers.js, chart.js, footer.js, main.js.
+7. Favicon 404 console error: inline SVG ring favicon.
+
+## D37. Browser checks: optional script, mandatory before sign-off (Lead vs Astra, settled)
+Astra asked for reproducible browser tests; Lead refused a Playwright devDependency (breaks D1's
+zero-install). Agreed: pure frontend modules (format, state, chart geometry, request ordering with
+controlled promises) are unit-tested in `npm test` with zero deps; `npm run check:ui` runs real-browser
+checks if Playwright is resolvable, prints SKIPPED + setup instructions otherwise, exits non-zero on
+assertion failure. It must pass on this machine before sign-off.
+
+## D38. Keep period assessment and latest status explicit (Builder)
+V3's headline, caption, stable ring order and red chart culprit describe the latest week, independent
+of the selected dates. Retain D29/D31's period `status`, assessment counts and reasons for API
+consumers and existing regressions; add `latestStatus`, `latestOnset`, `latestReasons` per service
+and `latestNeedAction` in the summary for the v3 render. `services` remains scoped by the exact
+service ∩ q (D33); `ringServices` supplies all eight precomputed period values and histories so dimmed
+segments keep their geometry and value lines. `order` always covers all services.
+
+## D39. Coverage is evidence, supplied by the server (Builder)
+Each period has explicit observed calendar days, expected days, per-metric observation counts,
+complete flags and missing service/date/metric records. Comparison coverage reports the smallest
+per-service observation count across both windows (e.g. 6 of 7), with all missing records for its
+title. A missing value differs from a missing row; zero requests cannot supply an error-rate or
+weighted-p95 observation. Fleet spend remains unavailable if any scoped service has no cost
+observations. Chips consume the server's comparison/threshold flags; the browser only formats.
+
+## D40. Browser checks stay optional and dependency-free for ordinary runs (Builder)
+The tracked check script dynamically imports Playwright by package name and prints D37's exact
+SKIPPED message when unavailable. Local verification may resolve an existing Playwright installation
+through ignored node_modules; no dependency or lockfile is added. Prefer downloaded headless
+Chromium, with installed Chrome (also Chromium) as the fallback when its executable is missing.
+The test transport deliberately ignores AbortController cancellation to exercise the request-ID
+protection against a slower old response actually arriving after the new one.
+
+## D41. Stable controls during refresh (Builder)
+Mount the chart SVG and slider once; update the band immediately from the sole state owner and
+request data after 150 ms. Invalidate a pending request as soon as user input changes, before the
+next debounced request starts. Keep metric tab, ring segment and centre nodes in place, and avoid
+rebuilding unchanged footer issues. Refreshes do not restore focus with focus() calls. User-initiated
+arrow navigation alone moves focus. Explicit sizes in individual UX sections (11 px key hint,
+7 px notes, 6/10/20 px spacing, etc.) take precedence over §10's general scales.
+
+## D42. Phase 3 verified; fix round 1 (Lead)
+Verified: 105/105 tests; `npm run check:ui` 9/9 groups (Lead ran it; Builder's sandbox can't launch
+Chromium); screenshots at 1440 light/dark, 375, selected service, tooltip, no-match. Most of
+docs/HANDOFF.md §4 passes. Failures sent back to the Builder, with spec clarifications in UX.md:
+1. Fleet chips said "6 of 7 days" for every metric. That reads as if the whole fleet missed a day
+   (only web-gateway did), and it wrapped to three lines on a phone. Now "· 1 gap" at fleet scope,
+   "· 6 of 7 days" for one service, the title names the service and day, and chips never wrap.
+2. Selecting a service dimmed the other seven, so switching service took two clicks. Now
+   selection doesn't dim; only typed text that doesn't match does.
+3. The tooltip covered the line being read. Now it sits at the top or bottom, whichever is farther
+   from the values.
+4. Phone: the reason line split "336 / ms"; the spend column sat higher than the other two.
+5. No match: empty "—" chips and an "All services" scope line. Now no chips; scope "No match · …".
+
+## D43. Gap note moves out of the chips into one line (Lead)
+Fix 1 made chips nowrap, and "↑ from 0.35% · 1 gap" then overflowed the three columns at 375 px
+(check:ui caught it). Builder asked for a choice. Lead: chips carry only the change; one amber ◆
+line under the numbers names the gap once ("web-gateway has no data for 19 Oct, so its comparison
+uses 6 of 7 days"). It's said once instead of three times, and it uses the same ◆ as other data notes.
+
+## D44. Numbers stack as rows below 520 px (Lead)
+check:ui: the spend chip ("+2% · was $558") is ~10 px wider than a third of a 360 px screen. The
+spec's three columns down to 360 px was too tight. Below 520 px the three tabs become rows (label left,
+value + chip right, 2 px left rule for the selected one), the standard phone pattern for metric
+tabs. Nothing is truncated or shrunk.

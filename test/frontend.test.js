@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { format, dateLabel, rangeLabel, changeChip } from '../public/js/format.js';
+import { readState, stateSearch, createState, DEFAULTS } from '../public/js/state.js';
+import { createApi } from '../public/js/api.js';
+import { chartScales, snapBand, linePath } from '../public/js/chart.js';
+
+const response = (body, ok = true) => ({ ok, json: async () => body });
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+
+test('format: rates, latency units, spend and unavailable/zero remain distinct', () => {
+  assert.equal(format('errorRate', .006), '0.60%');
+  assert.equal(format('errorRate', 0), '0.00%');
+  assert.equal(format('p95Ms', 245.3), '245 ms');
+  assert.equal(format('p95Ms', 1108), '1.1 s');
+  assert.equal(format('costPerDay', 1234.4, true), '$1,234/day');
+  assert.equal(format('costPerDay', null), '—');
+  assert.equal(format('p95Ms', NaN), '—');
+});
+test('format: UTC dates, same-month and cross-month ranges and comparison chips', () => {
+  assert.equal(dateLabel('2026-10-21'), '21 Oct');
+  assert.equal(rangeLabel({ from: '2026-10-24', to: '2026-10-30' }), '24–30 Oct');
+  assert.equal(rangeLabel({ from: '2026-09-30', to: '2026-10-06' }), '30 Sept–6 Oct');
+  assert.equal(changeChip('errorRate', .006, .0035), '↑ from 0.35%');
+  assert.equal(changeChip('p95Ms', 100, 200), '↓ from 200 ms');
+  assert.equal(changeChip('costPerDay', 568, 558), '+2% · was $558');
+  assert.equal(changeChip('costPerDay', 0, 0), '— · was $0');
+  assert.equal(changeChip('costPerDay', 0, null), '—');
+  assert.equal(changeChip('p95Ms', 100, 100, false), '—');
+});
+test('state: defaults, URL round trip, encoded search and exact service', () => {
+  assert.deepEqual(readState(), DEFAULTS);
+  const state = { q: 'ap-south & west', service: 'search', from: '2026-10-17', to: '2026-10-23', metric: 'p95Ms' };
+  assert.deepEqual(readState(stateSearch(state)), state);
+  assert.equal(stateSearch(DEFAULTS), '');
+  assert.equal(readState('?service=%20SEARCH%20').service, 'search');
+  assert.equal(readState('?sort=old&expanded=search').service, '');
+});
+test('state: invalid dates, reversed dates, service syntax and metrics fall back', () => {
+  assert.deepEqual(readState('?from=2026-02-30&to=no&metric=invalid&service=%3Cscript%3E'), DEFAULTS);
+  assert.deepEqual(readState('?from=2026-10-30&to=2026-10-01'), DEFAULTS);
+  assert.equal(readState('?from=2024-02-29').from, '2024-02-29');
+});
+test('state: user changes push, popstate restores without pushing, snapshots cannot mutate the owner', () => {
+  const events = new EventTarget();
+  const location = { pathname: '/', search: '', hash: '' };
+  const pushed = [];
+  const history = { pushState(_state, _title, url) { pushed.push(url); location.search = new URL(url, 'http://test').search; } };
+  const store = createState({ location, history, events });
+  const sources = []; store.subscribe((_state, source) => sources.push(source));
+  store.set({ metric: 'p95Ms' }); store.set({ metric: 'p95Ms' });
+  assert.deepEqual(pushed, ['/?metric=p95Ms']);
+  store.get().metric = 'costPerDay'; assert.equal(store.get().metric, 'p95Ms');
+  location.search = '?q=search'; events.dispatchEvent(new Event('popstate'));
+  assert.equal(pushed.length, 1); assert.equal(store.get().q, 'search');
+  assert.equal(store.get().metric, 'errorRate'); assert.deepEqual(sources, ['user', 'popstate']);
+  store.destroy();
+});
+test('chart: linear scales include headroom and padding; snap nearest whole day at bounds', () => {
+  const scales = chartScales(596, 240, 30, 100);
+  assert.equal(scales.right, 500); assert.equal(scales.bottom, 212); assert.equal(scales.top, 20);
+  assert.ok(Math.abs(scales.max - 110) < 1e-10);
+  assert.equal(scales.x(0), 0); assert.equal(scales.x(29), 500); assert.equal(scales.y(0), 212);
+  assert.ok(Math.abs(scales.y(110) - 20) < 1e-10);
+  assert.equal(scales.index(251), 15); assert.equal(scales.index(-100), 0); assert.equal(scales.index(1000), 29);
+  assert.equal(chartScales(200, 200, 1, 0).x(0), 52);
+});
+test('chart: moving preserves length, resize keeps at least one day, drawing sorts/clamps', () => {
+  assert.deepEqual(snapBand(23, 29, 30, 'move', -5), [18, 24]);
+  assert.deepEqual(snapBand(23, 29, 30, 'move', 5), [23, 29]);
+  assert.deepEqual(snapBand(2, 8, 30, 'move', -50), [0, 6]);
+  assert.deepEqual(snapBand(23, 29, 30, 'start', 20), [29, 29]);
+  assert.deepEqual(snapBand(23, 29, 30, 'end', -20), [23, 23]);
+  assert.deepEqual(snapBand(20.2, 8.8, 30, 'draw'), [9, 20]);
+  assert.deepEqual(snapBand(-10, 50, 30, 'draw'), [0, 29]);
+});
+test('chart: missing metric values break the path instead of interpolating', () => {
+  const path = linePath([{ p95Ms: 1 }, { p95Ms: null }, { p95Ms: 3 }, { p95Ms: 2 }], 'p95Ms', chartScales(396, 200, 4, 3));
+  assert.equal((path.match(/M/g) || []).length, 2);
+  assert.equal((path.match(/L/g) || []).length, 1);
+});
+test('api: a slower older response never overwrites a newer response even if abort is ignored', async () => {
+  const first = deferred(), second = deferred();
+  const calls = [];
+  const api = createApi((url, options) => { calls.push({ url, options }); return calls.length === 1 ? first.promise : second.promise; });
+  const old = api.load({ q: 'search' });
+  const latest = api.load({ service: 'reports', metric: 'p95Ms' });
+  assert.equal(calls[0].options.signal.aborted, true);
+  assert.equal(calls[1].url, '/api/view?service=reports');
+  second.resolve(response({ name: 'new' })); assert.deepEqual(await latest, { name: 'new' });
+  first.resolve(response({ name: 'old' })); assert.equal(await old, undefined);
+});
+test('api: stale errors and explicit invalidation are ignored, current server errors are shown', async () => {
+  const pending = deferred(); const api = createApi(() => pending.promise);
+  const request = api.load({}); api.invalidate(); pending.reject(new Error('stale')); assert.equal(await request, undefined);
+  const errors = createApi(async () => response({ error: 'Invalid date.' }, false));
+  await assert.rejects(errors.load({}), /Invalid date/);
+  const canceled = createApi(async () => { throw Object.assign(new Error('aborted'), { name: 'AbortError' }); });
+  assert.equal(await canceled.load({}), undefined);
+});

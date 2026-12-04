@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { cleanRecords } from '../src/data/clean.js';
 import { addDays } from '../src/data/dates.js';
-import { dataRange, listServices, overview, selectRows, summarise, weekOverWeek, baseline, view } from '../src/data/metrics.js';
+import { dataRange, listServices, selectRows, summarise, weekOverWeek, baseline, view } from '../src/data/metrics.js';
 
 function history(makeValues = () => ({}), length = 14) {
   return Array.from({ length }, (_, index) => ({
@@ -40,6 +40,30 @@ test('empty and unavailable summaries distinguish no values from zero', () => {
   });
   assert.deepEqual(weekOverWeek([]), []);
   assert.deepEqual(dataRange([]), { from: null, to: null });
+});
+
+test('comparison gaps count missing service-days across both windows and only services in view', () => {
+  const rows = ['alpha', 'beta'].flatMap((service) => history(() => ({ service }), 28))
+    .filter((row) => !((row.service === 'alpha' && ['2024-01-17', '2024-01-23'].includes(row.date)) ||
+      (row.service === 'beta' && ['2024-01-03', '2024-01-24'].includes(row.date))));
+  const fleet = view(rows, []).summary.comparisonCoverage;
+  const selected = view(rows, [], { service: 'alpha' }).summary.comparisonCoverage;
+  for (const metric of ['errorRate', 'p95Ms', 'costPerDay']) {
+    assert.equal(fleet[metric].gaps, 3);
+    assert.equal(selected[metric].gaps, 2);
+    assert.equal(selected[metric].observedDays, 6);
+    assert.equal(selected[metric].expectedDays, 7);
+  }
+  assert.deepEqual(view(rows, []).summary.comparisonNotes, [
+    { service: 'alpha', dates: ['2024-01-17', '2024-01-23'], observedDays: 6, expectedDays: 7 },
+    { service: 'beta', dates: ['2024-01-24'], observedDays: 6, expectedDays: 7 },
+  ]);
+  assert.deepEqual(view(rows, [], { service: 'alpha' }).summary.comparisonNotes, [
+    { service: 'alpha', dates: ['2024-01-17', '2024-01-23'], observedDays: 6, expectedDays: 7 },
+  ]);
+  assert.deepEqual(view(rows, [], { q: 'absent' }).summary.comparisonNotes, []);
+  assert.deepEqual(view(rows, [], { from: '2024-01-01', to: '2024-01-07' }).summary.comparisonNotes, []);
+  assert.deepEqual(view(history(() => ({}), 28), []).summary.comparisonNotes, []);
 });
 
 test('usage search is case-insensitive over service and region and intersects filters', () => {
@@ -129,13 +153,13 @@ test('D23: onset tracks the daily unbroken run independently of the rolling dete
   assert.deepEqual(rows, before);
 });
 
-test('overview ranges affect totals while trends retain the latest dataset asOf', () => {
+test('view ranges affect totals while the headline retains the latest dataset date', () => {
   const rows = history((index) => index >= 7 ? { errors: 30 } : {});
-  const result = overview(rows, { from: '2024-01-01', to: '2024-01-01' });
-  assert.equal(result.totals.requests, 1000);
+  const result = view(rows, [], { from: '2024-01-01', to: '2024-01-01' });
+  assert.equal(result.summary.requests, 1000);
   assert.equal(result.asOf, '2024-01-14');
-  assert.equal(result.alerts[0].service, 'alpha');
-  assert.equal(result.services[0].weekOverWeek.asOf, '2024-01-14');
+  assert.equal(result.headline.kind, 'worse');
+  assert.deepEqual(result.headline.services, ['alpha']);
 });
 
 test('real file: search is worse and no other service is worse', async () => {
@@ -214,7 +238,8 @@ test('D25: scoped totals, previous windows, full null-filled histories and immut
   assert.equal(filtered.alerts[0].onset, '2026-10-21');
   assert.equal(filtered.services[0].days.length, 30);
   assert.deepEqual(filtered.services[0].days[18], { date: '2026-10-19', requests: null, errors: null,
-    errorRate: null, p95Ms: null, costUsd: null });
+    errorRate: null, p95Ms: null, costUsd: null, costPerDay: null,
+    pastThreshold: { errorRate: false, p95Ms: false }, noteIds: ['issue-5', 'issue-6'] });
   assert.deepEqual(filtered.summary.coverage, [{ service: 'web-gateway', days: 6, expectedDays: 7 }]);
   assert.equal(filtered.summary.costPerDay, filtered.summary.costUsd / 6);
   assert.equal(filtered.services[0].period.costPerDay, filtered.summary.costPerDay);

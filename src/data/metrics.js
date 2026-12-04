@@ -1,5 +1,10 @@
 import { addDays } from './dates.js';
 
+export const THRESHOLDS = Object.freeze({
+  errorRate: Object.freeze({ ratio: 1.5, increase: 0.002 }),
+  p95Ms: Object.freeze({ ratio: 1.3, increase: 50 }),
+});
+
 /** Return service names in alphabetical order. */
 export function listServices(rows) {
   return [...new Set(rows.map((row) => row.service))].sort();
@@ -33,7 +38,7 @@ export function summarise(rows, options = {}) {
   let requests = 0;
   let errors = 0;
   let costUsd = 0;
-  let costDays = 0;
+  let costObservations = 0;
   let weightedLatency = 0;
   let latencyRequests = 0;
   for (const row of selected) {
@@ -41,7 +46,7 @@ export function summarise(rows, options = {}) {
     errors += row.errors;
     if (row.cost_usd !== null) {
       costUsd += row.cost_usd;
-      costDays += 1;
+      costObservations += 1;
     }
     if (row.p95_ms !== null) {
       weightedLatency += row.p95_ms * row.requests;
@@ -52,7 +57,7 @@ export function summarise(rows, options = {}) {
     requests,
     errors,
     errorRate: requests > 0 ? errors / requests : null,
-    costUsd: selected.length > 0 && costDays === 0 ? null : costUsd,
+    costUsd: selected.length > 0 && costObservations === 0 ? null : costUsd,
     p95Ms: latencyRequests > 0 ? weightedLatency / latencyRequests : null,
   };
 }
@@ -72,9 +77,11 @@ function costPerDay(rows) {
 
 function windowSummary(rows, from, to) {
   const selected = selectRows(rows, { from, to });
+  const observedDays = new Set(selected.map((row) => row.date)).size;
   return {
     range: { from, to },
-    days: new Set(selected.map((row) => row.date)).size,
+    observedDays, days: observedDays,
+    observations: observationCounts(selected),
     expectedDays: datesInRange(from, to).length,
     totals: summarise(selected),
     costPerDay: costPerDay(selected),
@@ -86,16 +93,22 @@ function exceeds(current, previous, ratio, increase) {
   return current >= previous * ratio && current - previous >= increase - 1e-12;
 }
 
+export function crossedThresholds(current, previous) {
+  return Object.fromEntries(Object.entries(THRESHOLDS).map(([metric, rule]) =>
+    [metric, Boolean(current && previous && exceeds(current[metric], previous[metric], rule.ratio, rule.increase))]));
+}
+
 function changeReasons(current, previous, improving = false) {
-  return [['errorRate', 1.5, 0.002], ['p95Ms', 1.3, 50]]
-    .filter(([metric, ratio, increase]) => exceeds(
-      improving ? previous[metric] : current[metric],
-      improving ? current[metric] : previous[metric], ratio, increase))
+  return Object.entries(THRESHOLDS)
+    .filter(([metric, rule]) => improving
+      ? previous[metric] !== null && current[metric] !== null &&
+        previous[metric] >= current[metric] * rule.ratio && previous[metric] - current[metric] >= rule.increase - 1e-12
+      : exceeds(current[metric], previous[metric], rule.ratio, rule.increase))
     .map(([metric]) => ({ metric, before: previous[metric], after: current[metric] }));
 }
 
 function classifyWindows(current, previous) {
-  const insufficient = !previous || current.days < 4 || previous.days < 4;
+  const insufficient = !previous || current.observedDays < 4 || previous.observedDays < 4;
   const worse = insufficient ? [] : changeReasons(current.totals, previous.totals);
   const better = insufficient ? [] : changeReasons(current.totals, previous.totals, true);
   return {
@@ -153,90 +166,166 @@ export function weekOverWeek(rows, { asOf = dataRange(rows).to } = {}) {
   });
 }
 
-/** Assemble range summaries and latest-date trends for the overview API. */
-export function overview(rows, { service, from, to, q } = {}) {
-  const bounds = dataRange(rows);
-  const range = { from: from || bounds.from, to: to || bounds.to };
-  const scope = selectRows(rows, { service, q });
-  const trends = weekOverWeek(scope, { asOf: bounds.to });
-  const services = listServices(scope).map((name) => ({
-    service: name,
-    ...summarise(scope, { service: name, ...range }),
-    weekOverWeek: trends.find((trend) => trend.service === name),
-  }));
-  return {
-    asOf: bounds.to, range, totals: summarise(scope, range), services,
-    alerts: trends.filter((trend) => trend.status === 'worse'),
-  };
-}
-
-function periodMetrics(history, period) {
-  if (!period) return null;
-  const selected = selectRows(history, period);
-  const { errorRate, p95Ms, costUsd } = summarise(selected);
-  return { errorRate, p95Ms, costUsd: selected.length ? costUsd : null, costPerDay: costPerDay(selected), days: selected.length };
-}
-
-/** The page's single source: global alerts and issues, scoped period summaries and full histories. */
-export function view(rows, issues, { q = '', service: selectedService, from, to } = {}) {
-  const bounds = dataRange(rows);
-  const period = { from: from || (addDays(bounds.to, -6) < bounds.from ? bounds.from : addDays(bounds.to, -6)), to: to || bounds.to };
+/** Full preceding windows only; display dates never alter the latest-week alert. */
+export function periodWindows(bounds, { from, to } = {}) {
+  const defaultFrom = addDays(bounds.to, -6);
+  const period = { from: from || (defaultFrom < bounds.from ? bounds.from : defaultFrom), to: to || bounds.to };
   period.days = datesInRange(period.from, period.to).length;
   const previousFrom = addDays(period.from, -period.days);
-  const previous = previousFrom < bounds.from ? null : {
+  return { period, previous: previousFrom < bounds.from ? null : {
     from: previousFrom, to: addDays(period.from, -1), days: period.days,
+  } };
+}
+
+function observationCounts(rows) {
+  return {
+    errorRate: rows.filter((row) => row.requests > 0).length,
+    p95Ms: rows.filter((row) => row.p95_ms !== null && row.requests > 0).length,
+    costPerDay: rows.filter((row) => row.cost_usd !== null).length,
   };
-  const trends = weekOverWeek(rows, { asOf: bounds.to });
-  const scope = selectRows(rows, { q, service: selectedService });
-  const dates = datesInRange(bounds.from, bounds.to);
-  const services = listServices(scope).map((service) => {
-    const history = selectRows(scope, { service });
-    const trend = trends.find((entry) => entry.service === service);
-    const comparison = classifyWindows(windowSummary(history, period.from, period.to),
-      previous ? windowSummary(history, previous.from, previous.to) : null);
-    const byDate = new Map(history.map((row) => [row.date, row]));
-    return {
-      service, region: history[0].region, status: comparison.status,
-      onset: comparison.status === 'worse' ? trend.onset : null, reasons: comparison.reasons,
-      period: periodMetrics(history, period), previous: periodMetrics(history, previous), baseline: baseline(history),
-      days: dates.map((date) => {
-        const row = byDate.get(date);
-        return {
-          date, requests: row?.requests ?? null, errors: row?.errors ?? null,
-          errorRate: row?.requests ? row.errors / row.requests : null,
-          p95Ms: row?.p95_ms ?? null, costUsd: row?.cost_usd ?? null,
-        };
-      }),
-    };
+}
+
+function missingObservations(history, period, service) {
+  const byDate = new Map(history.map((row) => [row.date, row]));
+  return datesInRange(period.from, period.to).flatMap((date) => {
+    const row = byDate.get(date);
+    return ['errorRate', 'p95Ms', 'costPerDay'].filter((metric) => !row ||
+      (metric === 'errorRate' ? !row.requests : metric === 'p95Ms' ? row.p95_ms === null || !row.requests : row.cost_usd === null))
+      .map((metric) => ({ service, date, metric, kind: row ? 'missing-value' : 'missing-day' }));
   });
-  const currentRows = selectRows(scope, period);
-  const previousRows = previous ? selectRows(scope, previous) : [];
-  // An unreported service is unknown, never zero. Both sides must cover the same services.
-  function fleetDailyCost(selected) {
-    const averages = listServices(scope).map((service) => costPerDay(selectRows(selected, { service })));
-    if (!averages.length) return 0;
-    return averages.some((value) => value === null) ? null : averages.reduce((sum, value) => sum + value, 0);
-  }
+}
+
+function periodMetrics(history, period, service) {
+  if (!period) return null;
+  const selected = selectRows(history, period);
+  const observedDays = new Set(selected.map((row) => row.date)).size;
+  const observations = observationCounts(selected);
+  const totals = summarise(selected);
+  return {
+    ...totals, costUsd: selected.length ? totals.costUsd : null,
+    costPerDay: costPerDay(selected), days: observedDays, observedDays, expectedDays: period.days,
+    observations, missing: missingObservations(history, period, service),
+    complete: Object.fromEntries(Object.entries(observations).map(([metric, count]) => [metric, count === period.days])),
+  };
+}
+
+function dailyView(date, byDate, normal, issues, service) {
+  const row = byDate.get(date);
+  const values = { date, requests: row?.requests ?? null, errors: row?.errors ?? null,
+    errorRate: row?.requests ? row.errors / row.requests : null,
+    p95Ms: row?.p95_ms ?? null, costUsd: row?.cost_usd ?? null, costPerDay: row?.cost_usd ?? null };
+  return { ...values, pastThreshold: crossedThresholds(values, normal),
+    noteIds: issues.filter((issue) => issue.date === date &&
+      (issue.service === service || issue.cell.service === service)).map((issue) => issue.id) };
+}
+
+export function serviceView(rows, issues, service, dates, windows, trend) {
+  const history = selectRows(rows, { service });
+  const normal = baseline(history);
+  const byDate = new Map(history.map((row) => [row.date, row]));
+  const comparison = classifyWindows(windowSummary(history, windows.period.from, windows.period.to),
+    windows.previous ? windowSummary(history, windows.previous.from, windows.previous.to) : null);
+  const period = periodMetrics(history, windows.period, service);
+  const previous = periodMetrics(history, windows.previous, service);
+  return {
+    service, region: history[0].region, status: comparison.status,
+    onset: comparison.status === 'worse' ? trend.onset : null, reasons: comparison.reasons,
+    latestStatus: trend.status, latestOnset: trend.onset, latestReasons: trend.reasons,
+    period, previous, crossed: crossedThresholds(period, previous), baseline: normal,
+    observedDays: period.observedDays, expectedDays: period.expectedDays,
+    days: dates.map((date) => dailyView(date, byDate, normal, issues, service)),
+  };
+}
+
+function fleetPeriod(rows, services, period, key) {
+  if (!period) return null;
+  const metrics = services.map((service) => service[key]);
+  const selected = selectRows(rows, period);
+  const costs = metrics.map((metric) => metric.costPerDay);
+  const observations = Object.fromEntries(['errorRate', 'p95Ms', 'costPerDay'].map((metric) =>
+    [metric, metrics.reduce((sum, item) => sum + item.observations[metric], 0)]));
+  const expectedDays = period.days * services.length;
+  const totals = summarise(selected);
+  return {
+    ...totals, costUsd: services.length && !selected.length ? null : totals.costUsd,
+    costPerDay: costs.some((cost) => cost === null) ? null : costs.reduce((sum, cost) => sum + cost, 0),
+    observedDays: metrics.reduce((sum, item) => sum + item.observedDays, 0), expectedDays,
+    observations, missing: metrics.flatMap((item) => item.missing),
+    complete: Object.fromEntries(Object.entries(observations).map(([metric, count]) => [metric, count === expectedDays])),
+  };
+}
+
+function metricCoverage(services, metric, previous) {
+  const periods = services.map((service) => service.period);
+  const comparisons = previous ? services.map((service) => service.previous) : [];
+  const all = [...periods, ...comparisons];
+  const limiting = all.reduce((minimum, item) => Math.min(minimum, item.observations[metric]), Infinity);
+  const missing = all.flatMap((item) => item.missing.filter((missing) => missing.metric === metric));
+  return {
+    observedDays: all.length ? limiting : 0,
+    expectedDays: periods[0]?.expectedDays || 0,
+    complete: all.every((item) => item.complete[metric]),
+    missing,
+    gaps: missing.length,
+    comparable: Boolean(previous) && services.length > 0 && all.every((item) => item.observations[metric] > 0),
+  };
+}
+
+function comparisonNotes(services, previous) {
+  if (!previous) return [];
+  return services.flatMap((service) => {
+    const windows = [service.period, service.previous];
+    const dates = [...new Set(windows.flatMap((window) => window.missing.map((entry) => entry.date)))].sort();
+    return dates.length ? [{ service: service.service, dates,
+      observedDays: Math.min(...windows.flatMap((window) => Object.values(window.observations))),
+      expectedDays: service.period.expectedDays }] : [];
+  });
+}
+
+export function fleetSummary(rows, services, windows) {
+  const period = fleetPeriod(rows, services, windows.period, 'period');
+  const previous = fleetPeriod(rows, services, windows.previous, 'previous');
+  const comparisonCoverage = Object.fromEntries(['errorRate', 'p95Ms', 'costPerDay'].map((metric) =>
+    [metric, metricCoverage(services, metric, windows.previous)]));
   const costComparisonServices = previous ? services.filter((service) =>
     service.period.costPerDay !== null && service.previous.costPerDay !== null).length : 0;
   return {
-    asOf: bounds.to, dataRange: bounds, period, previous,
-    alerts: trends.filter((trend) => trend.status === 'worse')
-      .map(({ service, onset, reasons }) => ({ service, onset, reasons })),
-    summary: {
-      servicesInView: services.length, needAction: services.filter((service) => service.status === 'worse').length,
-      assessedServices: services.filter((service) => service.status !== 'insufficient').length,
-      insufficientServices: services.filter((service) => service.status === 'insufficient').length,
-      errorRate: summarise(currentRows).errorRate,
-      previousErrorRate: previous ? summarise(previousRows).errorRate : null,
-      costUsd: services.length && !currentRows.length ? null : summarise(currentRows).costUsd,
-      previousCostUsd: previous ? (services.length && !previousRows.length ? null : summarise(previousRows).costUsd) : null,
-      costPerDay: fleetDailyCost(currentRows),
-      previousCostPerDay: previous ? fleetDailyCost(previousRows) : null,
-      costComparisonServices,
-      costComparisonComplete: Boolean(previous) && costComparisonServices === services.length,
-      coverage: services.map((service) => ({ service: service.service, days: service.period.days, expectedDays: period.days })),
-    },
-    services, issues,
+    ...period, period, previous, crossed: crossedThresholds(period, previous), comparisonCoverage,
+    comparisonNotes: comparisonNotes(services, windows.previous),
+    previousErrorRate: previous?.errorRate ?? null, previousP95Ms: previous?.p95Ms ?? null,
+    previousCostUsd: previous?.costUsd ?? null, previousCostPerDay: previous?.costPerDay ?? null,
+    servicesInView: services.length, needAction: services.filter((service) => service.status === 'worse').length,
+    latestNeedAction: services.filter((service) => service.latestStatus === 'worse').length,
+    assessedServices: services.filter((service) => service.status !== 'insufficient').length,
+    insufficientServices: services.filter((service) => service.status === 'insufficient').length,
+    costComparisonServices, costComparisonComplete: Boolean(previous) && costComparisonServices === services.length,
+    coverage: services.map((service) => ({ service: service.service, days: service.period.observedDays, expectedDays: windows.period.days })),
+  };
+}
+
+function latestHeadline(services) {
+  const worse = services.filter((service) => service.latestStatus === 'worse');
+  return { kind: !services.length ? 'nomatch' : worse.length ? 'worse' : 'steady',
+    services: (worse.length ? worse : services).map((service) => service.service) };
+}
+
+/** One response provides scoped metrics and all ring segments, without browser data rules. */
+export function view(rows, issues, { q = '', service, from, to } = {}) {
+  const bounds = dataRange(rows);
+  const windows = periodWindows(bounds, { from, to });
+  const dates = datesInRange(bounds.from, bounds.to);
+  const trends = weekOverWeek(rows, { asOf: bounds.to });
+  const ringServices = listServices(rows).map((name) => serviceView(rows, issues, name, dates, windows,
+    trends.find((trend) => trend.service === name)));
+  const inView = listServices(selectRows(rows, { q, service }));
+  const services = ringServices.filter((entry) => inView.includes(entry.service));
+  const scope = selectRows(rows, { q, service });
+  return {
+    asOf: bounds.to, dataRange: bounds, ...windows,
+    alerts: trends.filter((trend) => trend.status === 'worse').map(({ service, onset, reasons }) => ({ service, onset, reasons })),
+    headline: latestHeadline(services),
+    order: [...ringServices].sort((a, b) => Number(b.latestStatus === 'worse') - Number(a.latestStatus === 'worse') ||
+      a.service.localeCompare(b.service)).map((entry) => entry.service),
+    inView, ringServices, services, summary: fleetSummary(scope, services, windows), issues,
   };
 }

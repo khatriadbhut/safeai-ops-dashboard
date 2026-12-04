@@ -1,46 +1,44 @@
-# Review and verification
+# Review and verification — UI v3
 
-Verified on 4 December 2026, Node 22.22.3.
+Checked on 5 December 2026 with Node 22.22.3. This version implements UX v3 and D36; it has **not received browser sign-off**.
 
 ## Automated checks
 
-`npm test`: **93 passed, zero failed**. These cover the cleaner, metrics, and HTTP API, including malformed input, duplicate/conflicting records, date coverage, immutable filters, onset detection, source notes, static file boundaries, and missing-cost comparisons.
+`npm test`: **105 passed, zero failed, zero skipped** (69 top-level tests, including nested data/HTTP cases). No test dependencies are required.
 
-An independent read-only agent reconstructed the accepted dataset and reconciled **3,255 inclusive range/filter combinations** against an arithmetic oracle. Full totals: 44,229,319 requests, 167,518 errors, and $16,713.25 reported spend. Cleaning retains 239 of 241 rows and exposes six notes.
+Coverage retains R1–R7 and D22–D24/D31–D33: immutable cleaning, duplicate/conflicting records, unknown versus zero costs, available-day comparisons, four-day assessment minimum, weighted daily p95, daily median onset, exact service ∩ search, inclusive dates and static-file boundaries. Former overview behavioral assertions now exercise `/api/view`; `/api/overview` returns 404.
 
-## Browser checks
+New checks cover the full v3 view contract (fleet p95, stable all-service order, latest scoped headline, per-day threshold flags and note IDs, observation counts, missing service/day records and completeness), formatting, URL round trips/defaults/invalid parameters, push versus popstate, chart scales/snapping/gaps, and request ordering with controlled promises. An old response or old error is ignored even when its transport ignores abort.
 
-The in-app browser connection failed before opening a page. Local checks instead used the installed Playwright library and Chrome in an isolated, temporary headless session. No runtime or test dependencies were added to the application. Ten check groups passed with no uncaught page errors:
+The accepted fixture remains 239 of 241 rows, six issues, 44,229,319 requests, 167,518 errors and $16,713.25 reported spend. The original source file is unchanged. Module syntax checks and `git diff --check` pass.
 
-1. Default eight-service dashboard, search alert, and expected headline error rate.
-2. One-click service charts, expanded-state URL persistence after reload, and Escape to clear.
-3. Region filtering, no-match state, typing a slash inside the field, and the clear button.
-4. Cost sorting with flagged rows pinned; keyboard movement and resizing of the date band.
-5. One-day ranges visibly unassessed, unavailable costs, and all six source notes accessible.
-6. Invalid date links recover through Reset dates without losing the filter.
-7. A simulated API error hides stale data; Retry restores the view.
-8. Pointer dragging moves the range by two days.
-9. No horizontal overflow at 320, 375, 639, 768, 1024, or 1440 pixels, including expanded charts.
-10. Dark-theme text palette exceeds 4.5:1 contrast against the page background; reduced-motion styling is present.
+## Browser check status
 
-Desktop, dark, and 375-pixel expanded-service screenshots were visually inspected. Browser scripting is a local verification aid and is not required to run or test the delivered app.
+`npm run check:ui` was attempted with locally resolvable Playwright. Chromium/installed Chrome could not launch inside the macOS execution sandbox (SIGABRT / EPERM). Two attempts to request execution outside the sandbox returned **“approval request failed.”** No browser assertions ran and no v3 screenshots were produced. This is an environment failure, not a skipped or passing browser check. D37's mandatory local browser sign-off remains outstanding.
 
-## Review resolutions
+The reproducible script starts the server on a free loopback port and is ready to check:
 
-Astra's final verdict: **implementation approved, no remaining release blocker** after the fixes below,
-all 93 automated tests, the browser results, and regenerated desktop/mobile/dark screenshots.
+- Default headline, eight segments in API order, full names and active values.
+- Service selection/centre return, normal line, region dimming, metric changes and history restoration.
+- Five delayed keyboard range movements preserving the original focused band.
+- An actually arriving older response being ignored even when abort is disabled by the test transport.
+- Six footer issues, no horizontal overflow at 320/375/960/1440, and no console errors/warnings.
+- Desktop 1440×900 and mobile 375×812 in light/dark; screenshots at `.codex-runs/shots/{desktop,mobile,dark}.png`.
 
-Astra reviewed the implementation and documentation. The following findings were accepted:
+Without a resolvable Playwright package the script prints D37's exact SKIPPED setup message and exits 0; assertion or launch failures exit nonzero. No dependency or lockfile was added. Re-run **`npm run check:ui` outside the restrictive sandbox**, inspect the generated screenshots against `docs/UX.md`, and resolve any failures before sign-off.
 
-- Do not label a service steady if its current or comparison window has fewer than four available days. Omit the action count when no services were assessed; otherwise use the assessed count.
-- Do not count an entirely unreported service's spend as zero or use it to suggest fleet savings.
-- Distinguish filtered period status from the current fleet alert in visible copy.
-- Explain that the displayed period latency is the request-weighted mean of daily p95 values.
-- Describe a missing full preceding comparison window precisely, and offer date reset for invalid shared links.
-- Include run/test instructions, data decisions, agent use, and one concrete improvement in the README.
+## D36 review resolutions
 
-The independent data check also found that the exact service filter was validated but ignored by the view endpoint; it now intersects search consistently.
+1. **Range focus:** the chart SVG and slider mount once. Range changes move the band immediately and debounce the API by 150 ms. Refresh only updates presentation layers; no refresh callback calls `focus()`. Ring segments, metric tabs, brief buttons and unchanged footer controls also retain their nodes. Source and unit checks complete; real-browser focus verification pending.
+2. **Browser data rules:** period/previous metrics, fleet p95, threshold flags, observation counts, coverage records, comparability and complete flags now come from `/api/view`.
+3. **Issue actions:** one explicit action map supplies every issue kind; ignored `action` arguments were removed. All cleaner regressions pass.
+4. **Metrics:** one exported `THRESHOLDS` drives trend, onset, daily flags and period chips. Named `periodWindows`, `serviceView`, `fleetSummary` and supporting pure functions replace the nested view helper. Improvement reasons stay chronological.
+5. **Overview:** route and function removed; behavioral assertions moved to view tests, with raw out-of-dataset behavior still checked on usage.
+6. **Frontend:** the monolith is replaced by ES modules for orchestration, sole state ownership, request ordering, formatting, ring, brief, numbers, chart and footer. Rendering uses DOM APIs/textContent.
+7. **Favicon:** inline ring SVG data URI replaces the missing favicon request.
 
-## Verification limits
+Decisions D38–D41 document latest versus period status, observation coverage, optional browser tooling and stable controls. No new independent reviewer or browser approval is claimed for this round.
 
-This is a fixed-fixture local take-home, not a production ingestion service. Manual screen-reader testing and physical-device touch testing were not performed. Browser checks used Chrome rather than a cross-browser matrix. No claim is made that the weighted daily p95 is a combined percentile. The public repository README was verified accessible without authentication after publication. Employer submission remains pending with the applicant.
+## Remaining verification
+
+D37 browser checks, v3 screenshot inspection, manual screen-reader testing and physical-device touch testing remain unverified. This is a local, fixed-fixture take-home, not a general ingestion system. The applicant retains responsibility for employer submission. No commit or push was made in this round.

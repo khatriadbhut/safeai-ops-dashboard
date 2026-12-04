@@ -4,21 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>Service operations · Morning view</title>
+  <meta name="description" content="Thirty days of service operations: what needs attention, since when, and why.">
+  <title>Service operations / Morning view</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%236b6b70' stroke-width='6' stroke-dasharray='7 3'%3E%3Ccircle cx='16' cy='16' r='12'/%3E%3C/g%3E%3C/svg%3E">
   <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-  <main aria-label="Service operations">
-    <h1 class="sr-only">Service operations · Morning view</h1>
-    <section id="sentence" aria-label="Fleet summary" aria-live="polite" aria-atomic="true"></section>
-    <section id="workspace" aria-label="Service history">
-      <div id="find"></div>
-      <div id="matrix"></div>
-      <p id="caption" class="muted">shade = vs each service's normal · error rates are request-weighted · p95 is the request-weighted mean of daily p95s</p>
-      <div id="issues"></div>
-    </section>
-    <noscript>This view needs JavaScript to load service metrics.</noscript>
-  </main>
+  <div class="container">
+    <header class="topbar">
+      <div class="title">Service operations<span> / Morning view</span></div>
+      <div class="find"><input id="find" type="search" aria-label="Find a service or region" placeholder="Find a service or region" autocomplete="off"><kbd id="key-hint">/</kbd><button id="clear" type="button" aria-label="Clear filter" hidden>×</button></div>
+    </header>
+    <main class="workspace">
+      <section id="brief" class="brief" aria-live="polite"></section>
+      <section id="ring" class="ring" aria-label="Service status and selection"></section>
+      <div id="numbers" class="numbers"><div class="metric-tabs" role="tablist" aria-label="Metric"></div><p class="comparison-note" hidden></p></div>
+      <section id="chart-section" class="chart-section" aria-label="Daily trend"><div id="chart" class="chart"></div><p class="chart-hint">Drag the shaded range to change the period.</p></section>
+    </main>
+    <footer id="footer"></footer>
+  </div>
 </body>
 </html>

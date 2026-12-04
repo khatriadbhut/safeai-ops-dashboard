@@ -45,31 +45,31 @@ test('GET /api/services returns eight normalised, sorted service names', async (
   assert.deepEqual(body, ['auth-api', 'ledger', 'media-resize', 'notifications', 'payments-api', 'reports', 'search', 'web-gateway']);
 });
 
-test('GET /api/overview returns totals, latest trends and search alert', async () => {
-  const { status, body } = await get('/api/overview');
+test('GET /api/view returns full-range totals, latest headline and search alert', async () => {
+  const { status, body } = await get('/api/view?from=2026-10-01&to=2026-10-30');
   assert.equal(status, 200);
   assert.equal(body.asOf, '2026-10-30');
-  assert.deepEqual(body.range, { from: '2026-10-01', to: '2026-10-30' });
-  assert.equal(body.totals.requests, 44229319);
-  assert.equal(body.totals.errors, 167518);
-  assert.equal(body.totals.errorRate, 0.00378749);
-  assert.equal(body.totals.costUsd, 16713.25);
-  assert.equal(body.totals.p95Ms, 151.07);
+  assert.deepEqual(body.dataRange, { from: '2026-10-01', to: '2026-10-30' });
+  assert.equal(body.summary.requests, 44229319);
+  assert.equal(body.summary.errors, 167518);
+  assert.equal(body.summary.errorRate, 0.00378749);
+  assert.equal(body.summary.costUsd, 16713.25);
+  assert.equal(body.summary.p95Ms, 151.07);
   assert.equal(body.services.length, 8);
   assert.deepEqual(body.alerts.map((alert) => alert.service), ['search']);
-  assert.equal(body.services.find((entry) => entry.service === 'search').weekOverWeek.status, 'worse');
+  assert.equal(body.services.find((entry) => entry.service === 'search').latestStatus, 'worse');
 });
 
-test('overview intersects inclusive service/date filters and retains latest-date alerts', async () => {
-  const { body } = await get('/api/overview?service=%20SEARCH%20&from=2026-10-09&to=2026-10-09');
+test('view intersects inclusive service/date filters and retains latest-date alerts', async () => {
+  const { body } = await get('/api/view?service=%20SEARCH%20&from=2026-10-09&to=2026-10-09');
   assert.equal(body.services.length, 1);
   assert.equal(body.services[0].service, 'search');
-  assert.equal(body.totals.requests, 273809);
-  assert.equal(body.totals.costUsd, null);
-  assert.equal(body.alerts[0].asOf, '2026-10-30');
-  const noData = await get('/api/overview?from=2026-11-01&to=2026-11-02');
+  assert.equal(body.summary.requests, 273809);
+  assert.equal(body.summary.costUsd, null);
+  assert.equal(body.asOf, '2026-10-30');
+  const noData = await get('/api/usage?from=2026-11-01&to=2026-11-02');
   assert.equal(noData.status, 200);
-  assert.equal(noData.body.totals.requests, 0);
+  assert.deepEqual(noData.body, []);
 });
 
 test('GET /api/usage returns clean daily rows and searches service or region', async () => {
@@ -104,7 +104,7 @@ test('GET /api/health describes the loaded dataset', async () => {
 });
 
 test('invalid service, calendar dates and reversed ranges return 400 JSON', async (t) => {
-  for (const route of ['/api/overview', '/api/usage']) {
+  for (const route of ['/api/view', '/api/usage']) {
     for (const query of ['service=unknown', 'from=2026-02-30', 'to=2026-13-01', 'from=2026-1-01', 'from=bad', 'from=2026-10-20&to=2026-10-10']) {
       await t.test(`${route}?${query}`, async () => {
         const { status, body } = await get(`${route}?${query}`);
@@ -116,7 +116,7 @@ test('invalid service, calendar dates and reversed ranges return 400 JSON', asyn
 });
 
 test('unknown API paths return 404 JSON', async () => {
-  for (const path of ['/api', '/api/absent']) {
+  for (const path of ['/api', '/api/absent', '/api/overview']) {
     const { status, body } = await get(path);
     assert.equal(status, 404);
     assert.ok(body.error);
@@ -135,9 +135,9 @@ test('static root serves the dependency-free frontend and its module and stylesh
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /^text\/html/);
   const html = await response.text();
-  assert.match(html, /<script type="module" src="\/app.js"/);
+  assert.match(html, /<script type="module" src="\/js\/main.js"/);
   assert.match(html, /href="\/styles.css"/);
-  for (const [path, type] of [['/app.js', 'text/javascript'], ['/styles.css', 'text/css']]) {
+  for (const [path, type] of [['/js/main.js', 'text/javascript'], ['/styles.css', 'text/css']]) {
     const asset = await fetch(`${base}${path}`);
     assert.equal(asset.status, 200);
     assert.ok(asset.headers.get('content-type').startsWith(type));
@@ -166,14 +166,14 @@ test('non-GET requests return 405 JSON', async () => {
 });
 
 
-test('D26: overview q matches usage service/region search, including totals and alerts', async () => {
+test('D26: view q matches usage service/region search, including totals and alerts', async () => {
   for (const q of ['SeArCh', 'EU-WEST', 'absent', '%20PAYMENTS%20']) {
     const usage = (await get(`/api/usage?q=${q}&from=2026-10-10&to=2026-10-20`)).body;
-    const result = (await get(`/api/overview?q=${q}&from=2026-10-10&to=2026-10-20`)).body;
-    assert.equal(result.totals.requests, usage.reduce((sum, row) => sum + row.requests, 0));
-    assert.equal(result.totals.errors, usage.reduce((sum, row) => sum + row.errors, 0));
+    const result = (await get(`/api/view?q=${q}&from=2026-10-10&to=2026-10-20`)).body;
+    assert.equal(result.summary.requests, usage.reduce((sum, row) => sum + row.requests, 0));
+    assert.equal(result.summary.errors, usage.reduce((sum, row) => sum + row.errors, 0));
     assert.deepEqual(result.services.map((row) => row.service).sort(), [...new Set(usage.map((row) => row.service))].sort());
-    assert.deepEqual(result.alerts.map((alert) => alert.service), q === 'SeArCh' ? ['search'] : []);
+    assert.deepEqual(result.headline.kind === 'worse' ? result.headline.services : [], q === 'SeArCh' ? ['search'] : []);
   }
 });
 
@@ -215,7 +215,7 @@ test('D25: view applies q to every selected metric, preserves gaps, and handles 
   const result = (await get('/api/view?q=%20WEB-GATE%20&from=2026-10-17&to=2026-10-23')).body;
   assert.deepEqual(result.summary.coverage, [{ service: 'web-gateway', days: 6, expectedDays: 7 }]);
   assert.equal(result.summary.needAction, 0);
-  assert.deepEqual(result.services[0].days[18], { date: '2026-10-19', requests: null, errors: null, errorRate: null, p95Ms: null, costUsd: null });
+  assert.deepEqual(result.services[0].days[18], { date: '2026-10-19', requests: null, errors: null, errorRate: null, p95Ms: null, costUsd: null, costPerDay: null, pastThreshold: { errorRate: false, p95Ms: false }, noteIds: ['issue-5', 'issue-6'] });
   assert.equal(result.summary.errorRate, result.services[0].period.errorRate);
   assert.equal(result.summary.costUsd, result.services[0].period.costUsd);
   assert.equal(result.summary.costPerDay, Number((result.summary.costUsd / 6).toFixed(2)));
@@ -260,4 +260,40 @@ test('view intersects service and search filters and exposes assessment and cost
   assert.equal(costGap.summary.costPerDay, null);
   assert.equal(costGap.summary.costComparisonServices, 7);
   assert.equal(costGap.summary.costComparisonComplete, false);
+});
+
+test('v3: API supplies stable all-service ring order, latest scoped headlines and per-day threshold/note flags', async () => {
+  const all = (await get('/api/view')).body;
+  assert.deepEqual(all.order, ['search', 'auth-api', 'ledger', 'media-resize', 'notifications', 'payments-api', 'reports', 'web-gateway']);
+  assert.deepEqual(all.headline, { kind: 'worse', services: ['search'] });
+  const early = (await get('/api/view?from=2026-10-01&to=2026-10-07&q=ap-south')).body;
+  assert.deepEqual(early.order, all.order);
+  assert.equal(early.ringServices.length, 8);
+  assert.equal(early.inView.length, 6);
+  assert.deepEqual(early.headline, all.headline);
+  const search = all.services.find((service) => service.service === 'search');
+  assert.deepEqual(search.crossed, { errorRate: true, p95Ms: true });
+  assert.deepEqual(search.days[20].pastThreshold, { errorRate: true, p95Ms: true });
+  assert.deepEqual(search.days[8].noteIds, ['issue-2']);
+  assert.equal(search.observedDays, 7); assert.equal(search.expectedDays, 7);
+  assert.deepEqual(search.period.observations, { errorRate: 7, p95Ms: 7, costPerDay: 7 });
+  const steady = (await get('/api/view?service=reports')).body;
+  assert.deepEqual(steady.headline, { kind: 'steady', services: ['reports'] });
+  const none = (await get('/api/view?q=absent')).body;
+  assert.deepEqual(none.headline, { kind: 'nomatch', services: [] });
+  assert.deepEqual(none.inView, []);
+});
+
+test('v3: fleet p95, threshold chips and comparison coverage are computed server-side', async () => {
+  const view = (await get('/api/view')).body;
+  assert.equal(view.summary.p95Ms, view.summary.period.p95Ms);
+  assert.ok(view.summary.previous.p95Ms > 0);
+  assert.deepEqual(view.summary.crossed, { errorRate: true, p95Ms: true });
+  const coverage = view.summary.comparisonCoverage.p95Ms;
+  assert.equal(coverage.observedDays, 6); assert.equal(coverage.expectedDays, 7);
+  assert.equal(coverage.complete, false); assert.equal(coverage.comparable, true);
+  assert.equal(coverage.gaps, 1);
+  assert.deepEqual(coverage.missing, [{ service: 'web-gateway', date: '2026-10-19', metric: 'p95Ms', kind: 'missing-day' }]);
+  assert.equal(view.summary.complete.p95Ms, true);
+  assert.equal(view.summary.previous.complete.p95Ms, false);
 });

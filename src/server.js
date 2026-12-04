@@ -4,7 +4,7 @@ import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url';
 import { cleanRecords } from './data/clean.js';
 import { addDays, isIsoDate } from './data/dates.js';
-import { dataRange, listServices, overview, selectRows, view } from './data/metrics.js';
+import { dataRange, listServices, selectRows, view } from './data/metrics.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = resolve(ROOT, 'public');
@@ -113,7 +113,7 @@ async function handleRequest(request, response) {
 }
 
 function serveApi(response, pathname, params) {
-  const routes = new Set(['/api/services', '/api/overview', '/api/usage', '/api/issues', '/api/health', '/api/view']);
+  const routes = new Set(['/api/services', '/api/usage', '/api/issues', '/api/health', '/api/view']);
   if (!routes.has(pathname)) {
     json(response, 404, { error: 'API route not found.' });
     return;
@@ -131,9 +131,6 @@ function serveApi(response, pathname, params) {
       break;
     case '/api/services':
       json(response, 200, services);
-      break;
-    case '/api/overview':
-      json(response, 200, overview(rows, filters));
       break;
     case '/api/usage':
       json(response, 200, selectRows(rows, filters));
