@@ -7,7 +7,7 @@ is not included: the brief accepts a public repository alone. This draft is not 
 
 ## What did you build?
 
-A dependency-free operations dashboard with a small Node API, service/region filtering, a shared date-range timeline, and daily charts. It flags search's regression and makes duplicates, missing data, and uncertain spend comparisons visible.
+A zero-dependency Node API and one-page dashboard. A plain sentence and a service ring say what needs attention (search, worsening since 21 Oct); three metric cards with daily charts and a pickable period, a worst-first ranking, and service/region search back it up. The six data problems are listed with what was done about each.
 
 ## How did you use the coding agent?
 
