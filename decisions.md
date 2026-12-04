@@ -131,8 +131,20 @@ Only a window with fewer than 4 days of data counts as insufficient.
 ## D23. "Since" means when it started, not when the detector first fired (Lead)
 Phase 1's `since` = 23 Oct (first day a rolling 7-vs-7 comparison went "worse"). An ops lead reads
 "since" as "when did it start". Phase 2: onset = first day of the current unbroken run where the
-daily error rate or p95 is past D5's ratio vs the service's first-14-day median. For search: 21 Oct.
+daily error rate or p95 passes both D5 thresholds (ratio and absolute) vs the service's first-14-day
+median. (Absolute threshold added after review D26: ratio alone backdates onsets near a zero baseline.) For search: 21 Oct.
 
 ## D24. Alert reasons in numbers, not rule text (Lead)
 "Error rate rose enough to cross both thresholds" says nothing to an ops lead. Reasons become
 "errors 0.84% → 2.70%" / "p95 336 ms → 1.1 s". Rule text stays in this file, not on the page.
+
+## D25. One view endpoint for the page (Lead)
+`GET /api/view?q=&from=&to=` returns everything the page renders (alerts, summary, per-service period
+and daily rows, issues) in one response. The resource endpoints (/api/services, /api/usage,
+/api/issues, /api/overview) stay for raw access. Why: the page stays a pure render of one response,
+one request per change, and all the maths lives in tested server code, not the browser.
+
+## D26. Review 1 (GPT-6 Astra) outcome (Lead)
+- `/api/overview` ignored `q` while `/api/usage` honoured it, so totals could disagree with visible rows.
+  Accepted: overview takes `q` too (my phase 1 spec had left it out). Fixed in phase 2.
+- D23 onset used the ratio only. Accepted: onset needs both D5 thresholds. D23 updated.
