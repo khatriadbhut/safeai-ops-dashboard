@@ -1,4 +1,9 @@
 import { el, METRICS, LABELS, format, changeChip, dateLabel } from './format.js';
+export function coverageNote({ service, date, metric, observed, expected }) {
+  const label = { errorRate: 'error rate', p95Ms: 'p95', costPerDay: 'spend' }[metric];
+  const missing = metric === null ? 'data' : metric === 'costPerDay' ? 'spend figure' : label;
+  return `${service} has no ${missing} for ${dateLabel(date)}, so its ${label ? `${label} ` : ''}comparison uses ${observed} of ${expected} days.`;
+}
 export function createNumbers(root, choose) {
   const tablist = root.querySelector('[role="tablist"]');
   const note = root.querySelector('.comparison-note');
@@ -22,8 +27,7 @@ export function createNumbers(root, choose) {
     note.hidden = !notes.length;
     note.replaceChildren();
     if (notes.length) {
-      const sentences = notes.slice(0, 2).map((entry) =>
-        `${entry.service} has no data for ${entry.dates.map((date) => dateLabel(date)).join(', ')}, so its comparison uses ${entry.observedDays} of ${entry.expectedDays} days.`);
+      const sentences = notes.slice(0, 2).map(coverageNote);
       note.append(el('span', { class: 'comparison-marker' }, '◆ '),
         `${sentences.join(' ')}${notes.length > 2 ? ` and ${notes.length - 2} more.` : ''}`);
     }

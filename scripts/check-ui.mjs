@@ -124,6 +124,48 @@ try {
   await page.unroute('**/api/view?**', delayed);
   pass('Five delayed keyboard moves retain the original focused band and end five days earlier');
 
+  await open();
+  const bandGeometry = () => page.locator('.band-rect').evaluate((node) =>
+    ['x', 'y', 'width', 'height'].map((attribute) => node.getAttribute(attribute)));
+  const defaultBand = await bandGeometry();
+  await open('?from=2026-10-15&to=2026-10-21');
+  assert.equal(await band.getAttribute('aria-valuetext'), '15 to 21 October');
+  let releaseReset, resetDelivered = false;
+  const resetGate = new Promise((resolve) => { releaseReset = resolve; });
+  const delayReset = async (route) => {
+    try {
+      if (route.request().failure()) return;
+      const response = await route.fetch();
+      await resetGate;
+      if (route.request().failure()) return;
+      await route.fulfill({ response });
+      resetDelivered = true;
+    } catch (error) {
+      // Reset can abort a request while its response is held at the gate.
+      if (!route.request().failure() && !/aborted|Route is already handled/i.test(error.message)) throw error;
+    }
+  };
+  await page.route('**/api/view*', delayReset);
+  try {
+    const resetStarted = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/view");
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    // The API request has started, but its response cannot arrive until the gate opens.
+    await resetStarted;
+    assert.equal(resetDelivered, false);
+    assert.equal(new URL(page.url()).searchParams.has('from'), false);
+    assert.equal(new URL(page.url()).searchParams.has('to'), false);
+    assert.equal(await band.getAttribute('aria-valuetext'), '24 to 30 October');
+    assert.deepEqual(await bandGeometry(), defaultBand);
+    assert.match(await page.locator('.scope').textContent(), /15–21 Oct/);
+    releaseReset();
+    await page.waitForFunction(() => document.querySelector('.scope')?.textContent.includes('24–30 Oct'));
+    assert.deepEqual(await bandGeometry(), defaultBand);
+  } finally {
+    releaseReset();
+    await page.unroute('**/api/view*', delayReset);
+  }
+  pass('Reset moves the band to the dataset default before the delayed API response arrives');
+
   let oldReleased;
   const oldDone = new Promise((resolve) => { oldReleased = resolve; });
   const outOfOrder = async (route) => {
@@ -198,6 +240,9 @@ try {
           getComputedStyle(node).color === getComputedStyle(document.querySelector('.metric-label')).color &&
           getComputedStyle(node.querySelector('.comparison-marker')).color !== getComputedStyle(node).color;
       }), true);
+    } else if (query === '?service=auth-api&from=2026-10-15&to=2026-10-21') {
+      assert.equal(await note.isVisible(), true);
+      assert.equal(await note.textContent(), '◆ auth-api has no p95 for 15 Oct, so its p95 comparison uses 6 of 7 days.');
     } else {
       assert.equal(await note.isVisible(), false);
     }
@@ -206,6 +251,7 @@ try {
     await page.setViewportSize({ width, height: width < 960 ? 812 : 900 });
     await checkChips('');
     await checkChips('?service=web-gateway');
+    await checkChips('?service=auth-api&from=2026-10-15&to=2026-10-21');
     await checkChips('?service=search');
     await checkChips('?from=2026-10-01&to=2026-10-07');
     if (width < 520) {

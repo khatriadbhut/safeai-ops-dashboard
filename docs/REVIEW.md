@@ -1,44 +1,35 @@
-# Review and verification — UI v3
+# Review and verification — final revision (D45)
 
-Checked on 5 December 2026 with Node 22.22.3. This version implements UX v3 and D36; it has **not received browser sign-off**.
+Updated 5 December 2026 with Node 22.22.3. This revision implements the accepted findings in D36 and D42–D45.
 
 ## Automated checks
 
-`npm test`: **105 passed, zero failed, zero skipped** (69 top-level tests, including nested data/HTTP cases). No test dependencies are required.
+`npm test`: **112 passed, zero failed, zero skipped** (76 top-level tests, including nested data/HTTP cases). The suite requires no test dependencies.
 
-Coverage retains R1–R7 and D22–D24/D31–D33: immutable cleaning, duplicate/conflicting records, unknown versus zero costs, available-day comparisons, four-day assessment minimum, weighted daily p95, daily median onset, exact service ∩ search, inclusive dates and static-file boundaries. Former overview behavioral assertions now exercise `/api/view`; `/api/overview` returns 404.
+Coverage includes immutable cleaning, duplicate/conflicting records, unknown versus zero costs, available-day comparisons, the four-day assessment minimum, weighted daily p95, daily median onset, exact service ∩ search, inclusive dates, static-file boundaries and the `/api/view` contract. Frontend tests cover formatting, URL/history state, chart geometry and stale-response protection even when transport ignores abort.
 
-New checks cover the full v3 view contract (fleet p95, stable all-service order, latest scoped headline, per-day threshold flags and note IDs, observation counts, missing service/day records and completeness), formatting, URL round trips/defaults/invalid parameters, push versus popstate, chart scales/snapping/gaps, and request ordering with controlled promises. An old response or old error is ignored even when its transport ignores abort.
+D45 adds API and frontend regressions for the default web-gateway gap, auth-api during 15–21 Oct and missing spend. Notes carry `{service, date, metric|null, observed, expected}`. A missing row produces one metric-neutral record; a missing value names only the affected metric and uses that window's observation count. Reset tests cover synchronous state publication, the dataset's last seven days, short datasets and year boundaries.
 
-The accepted fixture remains 239 of 241 rows, six issues, 44,229,319 requests, 167,518 errors and $16,713.25 reported spend. The original source file is unchanged. Module syntax checks and `git diff --check` pass.
+The accepted fixture remains 239 of 241 rows, six issues, 44,229,319 requests, 167,518 errors and $16,713.25 reported spend. The supplied source data is unchanged.
 
-## Browser check status
+## Browser verification
 
-`npm run check:ui` was attempted with locally resolvable Playwright. Chromium/installed Chrome could not launch inside the macOS execution sandbox (SIGABRT / EPERM). Two attempts to request execution outside the sandbox returned **“approval request failed.”** No browser assertions ran and no v3 screenshots were produced. This is an environment failure, not a skipped or passing browser check. D37's mandatory local browser sign-off remains outstanding.
+`npm run check:ui`: **13/13 groups passed before this final revision**, run by the Lead on macOS, Chromium headless, as recorded in D45. Browser checks have run; the earlier claim that none ran is obsolete.
 
-The reproducible script starts the server on a free loopback port and is ready to check:
+The current script contains **14 groups**. D45 adds a Reset group that holds the API response, checks that the band already matches the default geometry and dates, then releases the response and checks the band again. The responsive coverage group also checks auth-api's metric-specific note during 15–21 Oct alongside the default web-gateway note. These added assertions await the Lead's run outside the Builder sandbox; a 14/14 result is not claimed here.
 
-- Default headline, eight segments in API order, full names and active values.
-- Service selection/centre return, normal line, region dimming, metric changes and history restoration.
-- Five delayed keyboard range movements preserving the original focused band.
-- An actually arriving older response being ignored even when abort is disabled by the test transport.
-- Six footer issues, no horizontal overflow at 320/375/960/1440, and no console errors/warnings.
-- Desktop 1440×900 and mobile 375×812 in light/dark; screenshots at `.codex-runs/shots/{desktop,mobile,dark}.png`.
+The checks cover headline and ring order/values, switching services in one click, filtering, metric/history restoration, persistent keyboard range focus, response ordering, short chips and shared coverage notes, stacked number rows below 520 px, intact reason pairs, tooltip placement, no-match recovery, six footer issues, overflow and console output. Layout checks include 320/360/375/519/520/960/1440 px; screenshot checks cover desktop/mobile in light/dark. Screenshots are written to `.codex-runs/shots/`.
 
-Without a resolvable Playwright package the script prints D37's exact SKIPPED setup message and exits 0; assertion or launch failures exit nonzero. No dependency or lockfile was added. Re-run **`npm run check:ui` outside the restrictive sandbox**, inspect the generated screenshots against `docs/UX.md`, and resolve any failures before sign-off.
+Playwright remains optional for ordinary runs. If it cannot be resolved, the script prints the documented SKIPPED setup message and exits successfully; launch or assertion failures exit nonzero. A skipped run does not count as browser sign-off.
 
-## D36 review resolutions
+## Review resolutions
 
-1. **Range focus:** the chart SVG and slider mount once. Range changes move the band immediately and debounce the API by 150 ms. Refresh only updates presentation layers; no refresh callback calls `focus()`. Ring segments, metric tabs, brief buttons and unchanged footer controls also retain their nodes. Source and unit checks complete; real-browser focus verification pending.
-2. **Browser data rules:** period/previous metrics, fleet p95, threshold flags, observation counts, coverage records, comparability and complete flags now come from `/api/view`.
-3. **Issue actions:** one explicit action map supplies every issue kind; ignored `action` arguments were removed. All cleaner regressions pass.
-4. **Metrics:** one exported `THRESHOLDS` drives trend, onset, daily flags and period chips. Named `periodWindows`, `serviceView`, `fleetSummary` and supporting pure functions replace the nested view helper. Improvement reasons stay chronological.
-5. **Overview:** route and function removed; behavioral assertions moved to view tests, with raw out-of-dataset behavior still checked on usage.
-6. **Frontend:** the monolith is replaced by ES modules for orchestration, sole state ownership, request ordering, formatting, ring, brief, numbers, chart and footer. Rendering uses DOM APIs/textContent.
-7. **Favicon:** inline ring SVG data URI replaces the missing favicon request.
+| Decision | Final behavior |
+| --- | --- |
+| D36 | Chart SVG/slider and controls retain their nodes; range changes move immediately and debounce requests. The server supplies comparisons, coverage and thresholds. Cleaning uses one issue-action map. Named metric helpers share `THRESHOLDS`; `/api/overview` is removed. ES modules separate state, transport and rendering; the favicon is inline. |
+| D42 | Selection keeps all services available for one-click switching; typed filters dim unmatched services. Tooltips use the farther vertical edge. Reason values keep their units together. No-match has its own scope, unavailable values, no chips and an empty chart. |
+| D43 | Chips show only the change. One visible ◆ coverage line beneath the numbers explains gaps, with no hover required. This supersedes D42's intermediate gap text in chips. |
+| D44 | Below 520 px metric tabs stack as full-width rows with fitting values/chips, a selected left rule and four-arrow keyboard navigation. Wider layouts use aligned columns. |
+| D45 | Missing-value notes name p95 or spend; missing rows say “no data”. The browser formats server records. Reset resolves defaults from `dataRange`, so the band moves before the response arrives. README and this review describe the final behavior and attribute browser results to the Lead. |
 
-Decisions D38–D41 document latest versus period status, observation coverage, optional browser tooling and stable controls. No new independent reviewer or browser approval is claimed for this round.
-
-## Remaining verification
-
-D37 browser checks, v3 screenshot inspection, manual screen-reader testing and physical-device touch testing remain unverified. This is a local, fixed-fixture take-home, not a general ingestion system. The applicant retains responsibility for employer submission. No commit or push was made in this round.
+Manual screen-reader and physical-device touch verification remain outside the automated checks. No commit or push was made for this revision.

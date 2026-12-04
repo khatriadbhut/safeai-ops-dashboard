@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { format, dateLabel, rangeLabel, changeChip } from '../public/js/format.js';
-import { readState, stateSearch, createState, DEFAULTS } from '../public/js/state.js';
+import { readState, stateSearch, createState, DEFAULTS, selectedPeriod } from '../public/js/state.js';
+import { coverageNote } from '../public/js/numbers.js';
 import { createApi } from '../public/js/api.js';
 import { chartScales, snapBand, linePath } from '../public/js/chart.js';
 
@@ -44,6 +45,36 @@ test('state: invalid dates, reversed dates, service syntax and metrics fall back
   assert.deepEqual(readState('?from=2026-02-30&to=no&metric=invalid&service=%3Cscript%3E'), DEFAULTS);
   assert.deepEqual(readState('?from=2026-10-30&to=2026-10-01'), DEFAULTS);
   assert.equal(readState('?from=2024-02-29').from, '2024-02-29');
+});
+test('D45: coverage wording distinguishes the default missing row from auth-api 15–21 Oct p95', () => {
+  assert.equal(coverageNote({ service: 'web-gateway', date: '2026-10-19', metric: null, observed: 6, expected: 7 }),
+    'web-gateway has no data for 19 Oct, so its comparison uses 6 of 7 days.');
+  assert.equal(coverageNote({ service: 'auth-api', date: '2026-10-15', metric: 'p95Ms', observed: 6, expected: 7 }),
+    'auth-api has no p95 for 15 Oct, so its p95 comparison uses 6 of 7 days.');
+  assert.equal(coverageNote({ service: 'search', date: '2026-10-09', metric: 'costPerDay', observed: 6, expected: 7 }),
+    'search has no spend figure for 9 Oct, so its spend comparison uses 6 of 7 days.');
+});
+test('D45: default period uses dataset bounds, including short and cross-year datasets', () => {
+  assert.deepEqual(selectedPeriod(DEFAULTS, { from: '2026-10-01', to: '2026-10-30' }),
+    { from: '2026-10-24', to: '2026-10-30' });
+  assert.deepEqual(selectedPeriod(DEFAULTS, { from: '2026-12-01', to: '2027-01-03' }),
+    { from: '2026-12-28', to: '2027-01-03' });
+  assert.deepEqual(selectedPeriod(DEFAULTS, { from: '2026-10-28', to: '2026-10-30' }),
+    { from: '2026-10-28', to: '2026-10-30' });
+});
+test('D45: Reset publishes default dates immediately while the earlier response is still current', () => {
+  const events = new EventTarget();
+  const location = { pathname: '/', search: '?from=2026-10-15&to=2026-10-21', hash: '' };
+  const history = { pushState(_state, _title, url) { location.search = new URL(url, 'http://test').search; } };
+  const store = createState({ location, history, events });
+  const lastResponse = { dataRange: { from: '2026-10-01', to: '2026-10-30' }, period: { from: '2026-10-15', to: '2026-10-21' } };
+  let bandPeriod;
+  store.subscribe((state) => { bandPeriod = selectedPeriod(state, lastResponse.dataRange); });
+  store.set({ from: '', to: '' }, 'range');
+  assert.deepEqual(bandPeriod, { from: '2026-10-24', to: '2026-10-30' });
+  assert.deepEqual(lastResponse.period, { from: '2026-10-15', to: '2026-10-21' });
+  assert.equal(location.search, '');
+  store.destroy();
 });
 test('state: user changes push, popstate restores without pushing, snapshots cannot mutate the owner', () => {
   const events = new EventTarget();

@@ -16,9 +16,9 @@ Optional `npm run check:ui` runs headless Chromium checks when Playwright is loc
 
 The headline identifies **search getting worse**, since **21 Oct**, with before/after errors and latency. It always describes the latest week in the data, ending 30 Oct 2026. The ring shows each service's selected-period value and latest status; select a segment or headline name to inspect a service, and its centre to return.
 
-Find matches service or region; `/` focuses it and Escape clears it. The three numbers switch the ring and chart metric. Drag the chart's band or handles to change the inclusive period; arrows move it, Shift+arrows resize, Home/End jump. The URL preserves filters, service, metric and dates; Back/Forward restores them. Open the footer for every source note.
+Find matches service or region; `/` focuses it and Escape clears it. The three numbers switch the ring and chart metric; below 520 px they stack as rows. Drag the chart's band or handles to change the inclusive period; arrows move it, Shift+arrows resize, Home/End jump. Reset immediately returns the band to the dataset's last seven days. The URL preserves filters, service, metric and dates; Back/Forward restores them. Open the footer for every source note.
 
-Error rate is errors / requests. Period p95 is the **request-weighted mean of reported daily p95s**, not a combined percentile. An alert needs ≥1.5× and +0.2 percentage points in errors, or ≥1.3× and +50 ms in p95, across windows with at least four reported days each. Daily threshold dots compare with the service's first-fourteen-day median. Spend/day sums each service's average over reported cost days; an unavailable service stays unknown. Chips state incomplete observation counts, with missing service/day details on hover. A full preceding calendar window is required for comparison.
+Error rate is errors / requests. Period p95 is the **request-weighted mean of reported daily p95s**, not a combined percentile. An alert needs ≥1.5× and +0.2 percentage points in errors, or ≥1.3× and +50 ms in p95, across windows with at least four reported days each. Daily threshold dots compare with the service's first-fourteen-day median. Spend/day sums each service's average over reported cost days; an unavailable service stays unknown. Short, single-line chips show only the change. One visible ◆ coverage note beneath the numbers names the service, date and available-day count: a missing row says “no data”; a missing value names “p95” or “spend figure” and its metric's comparison. Coverage details are readable without hovering. A full preceding calendar window is required for comparison.
 
 ## Code map
 
@@ -62,7 +62,7 @@ See [decisions.md](decisions.md) for the rules and [docs/REVIEW.md](docs/REVIEW.
 
 ## How the coding agents were used
 
-Claude orchestrated and wrote the specs/decisions; Codex gpt-6.1-sol wrote the code; gpt-6-astra and a Claude agent reviewed; the owner made UI calls. The final builder refactor implements review resolutions D36 and checks D37. No application dependencies were added.
+Claude orchestrated and wrote the specs/decisions; Codex gpt-6.1-sol wrote the code; gpt-6-astra and a Claude agent reviewed; the owner made UI calls. The final revision implements review resolutions D36 and D42–D45, with browser checks under D37. No application dependencies were added.
 
 ## What I'd change
 

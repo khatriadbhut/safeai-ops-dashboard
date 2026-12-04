@@ -297,3 +297,25 @@ test('v3: fleet p95, threshold chips and comparison coverage are computed server
   assert.equal(view.summary.complete.p95Ms, true);
   assert.equal(view.summary.previous.complete.p95Ms, false);
 });
+
+test('D45: default coverage collapses a missing row into one metric-neutral note', async () => {
+  const { body } = await get('/api/view');
+  assert.deepEqual(body.summary.comparisonNotes, [{
+    service: 'web-gateway', date: '2026-10-19', metric: null, observed: 6, expected: 7,
+  }]);
+});
+
+test('D45: auth-api 15–21 Oct reports only the missing p95 observation', async () => {
+  const { body } = await get('/api/view?service=auth-api&from=2026-10-15&to=2026-10-21');
+  assert.deepEqual(body.summary.period.observations, { errorRate: 7, p95Ms: 6, costPerDay: 7 });
+  assert.deepEqual(body.summary.comparisonNotes, [{
+    service: 'auth-api', date: '2026-10-15', metric: 'p95Ms', observed: 6, expected: 7,
+  }]);
+});
+
+test('D45: a missing cost stays a metric-specific note', async () => {
+  const { body } = await get('/api/view?service=search&from=2026-10-08&to=2026-10-14');
+  assert.deepEqual(body.summary.comparisonNotes, [{
+    service: 'search', date: '2026-10-09', metric: 'costPerDay', observed: 6, expected: 7,
+  }]);
+});

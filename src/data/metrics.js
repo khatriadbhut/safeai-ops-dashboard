@@ -273,13 +273,18 @@ function metricCoverage(services, metric, previous) {
 
 function comparisonNotes(services, previous) {
   if (!previous) return [];
-  return services.flatMap((service) => {
-    const windows = [service.period, service.previous];
-    const dates = [...new Set(windows.flatMap((window) => window.missing.map((entry) => entry.date)))].sort();
-    return dates.length ? [{ service: service.service, dates,
-      observedDays: Math.min(...windows.flatMap((window) => Object.values(window.observations))),
-      expectedDays: service.period.expectedDays }] : [];
-  });
+  return services.flatMap((service) => [service.period, service.previous].flatMap((window) => {
+    const notes = new Map();
+    for (const entry of window.missing) {
+      const metric = entry.kind === 'missing-day' ? null : entry.metric;
+      notes.set(`${entry.date}:${metric}`, {
+        service: service.service, date: entry.date, metric,
+        observed: metric === null ? window.observedDays : window.observations[metric],
+        expected: window.expectedDays,
+      });
+    }
+    return [...notes.values()];
+  }).sort((a, b) => a.date.localeCompare(b.date)));
 }
 
 export function fleetSummary(rows, services, windows) {

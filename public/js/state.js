@@ -1,5 +1,14 @@
 export const DEFAULTS = Object.freeze({ q: '', service: '', from: '', to: '', metric: 'errorRate' });
 const KEYS = Object.keys(DEFAULTS);
+export function selectedPeriod(state, dataRange) {
+  const start = new Date(`${dataRange.to}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 6);
+  const defaultFrom = start.toISOString().slice(0, 10);
+  return {
+    from: state.from || (defaultFrom < dataRange.from ? dataRange.from : defaultFrom),
+    to: state.to || dataRange.to,
+  };
+}
 function validDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) &&
     new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;

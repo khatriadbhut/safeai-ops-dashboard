@@ -17,10 +17,12 @@ The UI contract is `docs/UX.md` (v3, final). Decisions are `decisions.md` (D1–
 - `main` = a822d40, pushed to the public repo https://github.com/khatriadbhut/safeai-ops-dashboard
   (UI v1 matrix, 93 tests). The owner rejected that UI.
 - Local branch `phase2-codex-late-output` = UI v2 (big ring), kept for reference only.
-- **Phase 3 done** (refactor + UI v3): 105 tests, check:ui 9/9, mostly matches §4. Not committed yet.
-- **Fix round 1 running**: `.codex-runs/fix1.md` → `fix1.out.md` (6 items, see decisions D42).
-- Next: verify fix 1 against §4 (and the D42 items), more rounds if needed, Astra diff review,
-  commit, ask the owner before pushing (§6).
+- UI v3 + refactor + fix rounds 1–3 committed locally as 1973898 (106 tests, check:ui 13/13).
+  **Not pushed.**
+- D45 fixes done (fix 4) + test-harness rounds 5–6: npm test 112/112, check:ui 14/14 (D46).
+  covers them.
+- Next: verify fix 4 (npm test, npm run check:ui, screenshots), commit, quick Astra re-check of the fix
+  diff only, then ask the owner before pushing (§6) and update docs/SUBMISSION.md's agent-use answer.
 
 ## 3. Exact commands
 Run from the repo root. Always `command codex`: `codex` is a shell function wrapper.

@@ -314,3 +314,18 @@ check:ui: the spend chip ("+2% · was $558") is ~10 px wider than a third of a 3
 spec's three columns down to 360 px was too tight. Below 520 px the three tabs become rows (label left,
 value + chip right, 2 px left rule for the selected one), the standard phone pattern for metric
 tabs. Nothing is truncated or shrunk.
+
+## D45. Final review (Astra): "don't ship" until 4 fixes; all accepted (Lead)
+1. The coverage note called a missing value a missing day (auth-api's p95 on 15 Oct: errors and spend
+   have 7 days, only p95 has 6). The note now names the metric: "auth-api has no p95 for 15 Oct, so
+   its p95 comparison uses 6 of 7 days". A truly missing row still says "no data".
+2. Reset fell back to the old response's period, so the band waited for the network (breaks D41).
+   The default period is now computed from the dataset bounds and the band moves at once.
+3. docs/REVIEW.md said browser checks hadn't run (they have: 13/13); HANDOFF status was stale.
+4. README described gap text in chips and hover details; it now describes the shared ◆ note (D43).
+
+## D46. Stop rule: final rounds were test-harness only (Lead)
+Fix 4 fixed all D45 app findings (112 tests). The two rounds after it changed only the new Reset
+browser check, which Codex couldn't run in its sandbox: it handled an already-aborted route, then
+waited for `/api/view` while the app requests `/api/view?`. Final: npm test 112/112, check:ui 14/14,
+run by the Lead on macOS (Chromium headless). No further rounds unless a check fails.

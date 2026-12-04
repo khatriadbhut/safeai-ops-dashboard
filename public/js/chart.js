@@ -1,4 +1,5 @@
 import { el, svg, format, dateLabel, LABELS } from './format.js';
+import { selectedPeriod } from './state.js';
 
 export function chartScales(width, height, count, maximum) {
   const right = Math.max(1, width - 96);
@@ -56,8 +57,8 @@ export function createChart(root, getState, changeRange) {
   let data, dates = [], scales, drag = null;
 
   function indices() {
-    const state = getState();
-    return [dates.indexOf(state.from || data.period.from), dates.indexOf(state.to || data.period.to)];
+    const period = selectedPeriod(getState(), data.dataRange);
+    return [dates.indexOf(period.from), dates.indexOf(period.to)];
   }
   function positionBand() {
     if (!data || !scales) return;

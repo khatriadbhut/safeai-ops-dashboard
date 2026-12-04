@@ -55,11 +55,13 @@ test('comparison gaps count missing service-days across both windows and only se
     assert.equal(selected[metric].expectedDays, 7);
   }
   assert.deepEqual(view(rows, []).summary.comparisonNotes, [
-    { service: 'alpha', dates: ['2024-01-17', '2024-01-23'], observedDays: 6, expectedDays: 7 },
-    { service: 'beta', dates: ['2024-01-24'], observedDays: 6, expectedDays: 7 },
+    { service: 'alpha', date: '2024-01-17', metric: null, observed: 6, expected: 7 },
+    { service: 'alpha', date: '2024-01-23', metric: null, observed: 6, expected: 7 },
+    { service: 'beta', date: '2024-01-24', metric: null, observed: 6, expected: 7 },
   ]);
   assert.deepEqual(view(rows, [], { service: 'alpha' }).summary.comparisonNotes, [
-    { service: 'alpha', dates: ['2024-01-17', '2024-01-23'], observedDays: 6, expectedDays: 7 },
+    { service: 'alpha', date: '2024-01-17', metric: null, observed: 6, expected: 7 },
+    { service: 'alpha', date: '2024-01-23', metric: null, observed: 6, expected: 7 },
   ]);
   assert.deepEqual(view(rows, [], { q: 'absent' }).summary.comparisonNotes, []);
   assert.deepEqual(view(rows, [], { from: '2024-01-01', to: '2024-01-07' }).summary.comparisonNotes, []);
