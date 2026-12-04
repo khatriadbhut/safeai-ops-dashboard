@@ -342,5 +342,11 @@ test('v4: daily series and metric rankings retain error-rate precision through J
   }
   const selected = await (await fetch(`${base}/api/view?service=search`)).json();
   assert.equal(selected.days[8].costPerDay, null);
+  assert.deepEqual(selected.ranking, data.ranking);
   assert.equal(selected.ranking.errorRate[0].value, selected.services[0].period.errorRate);
+  const exact = await (await fetch(`${base}/api/view?q=search&service=search`)).json();
+  assert.deepEqual(exact.ranking, data.ranking);
+  const region = await (await fetch(`${base}/api/view?q=ap-south&service=search`)).json();
+  const filtered = await (await fetch(`${base}/api/view?q=ap-south`)).json();
+  assert.deepEqual(region.ranking, filtered.ranking);
 });

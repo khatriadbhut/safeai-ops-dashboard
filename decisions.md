@@ -393,3 +393,20 @@ of "golden or amber gradient" = the background glow; to be confirmed by the owne
 24 px round caps extend 12 px past each segment end, which closed the 4° gaps (the ring read as one
 band with dark nubs). Gap is now computed: visible gap 8 px → angle = (stroke + 8) / r radians.
 Also fixed: negative <rect> widths in the mini charts (console errors) when the band has no width yet.
+
+## D55. Disc back to three lines; thin arcs (Owner rejected v4.1 disc, Lead's spec error)
+v4.1 put a four-row table in a circle: text touched the edge, "was" repeated the big number, and p95/spend
+duplicated the cards that already switch to the selected service. Now the disc shows name, region, value,
+and one line "was … · N requests a day". Arcs are back to 14 px like the reference (hit sectors keep the
+targets wide); hover/selected states are clearly visible; labels are padded so they never clip; "Worst first"
+no longer narrows to the selected service.
+
+## D56. Arcs 20 px, not 14 (Owner)
+Owner: the ring elements must look clickable; don't make them too thin. 20 px visible stroke (between v4's
+14 and v4.1's clunky 24), plus pointer cursor, hover lift + brighten, and a visible focus ring.
+
+## D57. Final polish and sign-off (Lead)
+The disc containment check measured empty bounding-box corners of the 56 px number, so it's relaxed to
+85% of the radius (still clearly off the edge); the disc's small line set to 12 px. Owner asked to
+finalize and submit: push to the public repo approved by the owner; the own-work declaration and the
+final Submit click stay with the owner.

@@ -17,7 +17,7 @@ The UI contract is `docs/UX.md` (v3, final). Decisions are `decisions.md` (D1–
 - `main` = a822d40, pushed to the public repo https://github.com/khatriadbhut/safeai-ops-dashboard
   (UI v1 matrix, 93 tests). The owner rejected that UI.
 - Local branch `phase2-codex-late-output` = UI v2 (big ring), kept for reference only.
-- UI v3 + refactor + fix rounds 1–3 committed locally as 1973898 (106 tests, check:ui 13/13).
+- FINAL: UI v4.2 (glass), npm test 118/118, check:ui 13/13; pushed to origin/main. Owner submits the form.
   **Not pushed.**
 - D45 fixes done (fix 4) + test-harness rounds 5–6: npm test 112/112, check:ui 14/14 (D46).
   covers them.

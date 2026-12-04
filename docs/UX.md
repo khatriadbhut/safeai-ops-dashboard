@@ -166,3 +166,16 @@ no innerHTML with data; favicon = ring glyph; zero dependencies; npm test + npm 
   Disc grows to 240 px to fit; nothing else moves.
 - **Warm gradient**: the blue blob is replaced by golden amber #f5b041 at 14% (380 px, blur 120) behind
   the cards; violet #6d5dfc 16% stays behind the ring. Still two static blobs; greyscale test still applies.
+
+## 9. v4.2 (Owner: the disc "looks like shit"; supersedes §8 where it conflicts)
+- **Disc = 3 lines, never a table.** Default: count + "needs action". Hover/selected: name 20 px/400,
+  region 12 px tertiary, value 56 px/300, then ONE line 13 px tertiary: "was 0.19% · 164k requests a day"
+  (requests abbreviated: 164k, 1.2M). Nothing else. All text stays inside a 70% inner circle (no edge contact).
+  Disc 220 px. The other metrics are not repeated: the cards already switch to the selected service.
+- **Arcs**: visible stroke 20 px (owner: must look clickable, not thin), round caps, visible gap 8 px (D54 formula). Steady rgba(255,255,255,.14);
+  hover .42 + 3 px radial lift; selected #f5f5f7 + white glow 30%; needs action keeps the red→orange
+  gradient + glow (selected needs-action = gradient + white outer glow). Invisible hit sectors stay
+  (r 118–200), so targets remain wide.
+- **Labels**: SVG viewBox padded so curved names never clip at any width (check REPORTS/LEDGER sides).
+- **Worst first card**: always lists every service in the period's scope of the find text, NOT narrowed by
+  selection; the selected row is highlighted (primary text + 6% white row bg); click toggles selection.

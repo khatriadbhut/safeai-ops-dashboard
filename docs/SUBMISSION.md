@@ -11,7 +11,7 @@ A dependency-free operations dashboard with a small Node API, service/region fil
 
 ## How did you use the coding agent?
 
-Claude orchestrated: it profiled the data, wrote the specs (docs/UX.md) and decisions.md, and checked every round with tests and screenshots. Codex (gpt-6.1-sol) wrote all the code and tests; gpt-6-astra and a Claude agent reviewed it. I made the UI calls and threw away two UI versions (a day-by-service grid, then a status-only ring) before the final one. Profiling the data caught a mislabelled row that would have counted against the wrong service; review caught a keyboard focus bug and a misleading coverage note. Each was fixed with a test.
+Claude orchestrated: it profiled the data, wrote the specs (docs/UX.md) and decisions.md, and checked every round with tests and screenshots. Codex (gpt-6.1-sol) wrote all the code and tests; gpt-6-astra and a Claude agent reviewed it. I made the UI calls and threw away three UI versions (a day-by-service grid, a status-only ring, a light ring layout) before the final glass one. Profiling the data caught a mislabelled row that would have counted against the wrong service; review caught a keyboard focus bug and a misleading coverage note. Each was fixed with a test.
 
 ## What would you change with more time?
 

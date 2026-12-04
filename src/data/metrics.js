@@ -321,7 +321,7 @@ function latestHeadline(services) {
 }
 
 /** Daily fleet aggregation and ranking geometry are data rules, supplied to the renderer. */
-function analytics(scope, services, dates) {
+function analytics(scope, services, dates, rankingServices) {
   const metrics = ['errorRate', 'p95Ms', 'costPerDay'];
   const days = dates.map((date, index) => {
     const rows = scope.filter((row) => row.date === date);
@@ -334,7 +334,7 @@ function analytics(scope, services, dates) {
     };
   });
   const ranking = Object.fromEntries(metrics.map((metric) => {
-    const sorted = [...services].sort((a, b) => (b.period[metric] ?? -Infinity) - (a.period[metric] ?? -Infinity) || a.service.localeCompare(b.service));
+    const sorted = [...rankingServices].sort((a, b) => (b.period[metric] ?? -Infinity) - (a.period[metric] ?? -Infinity) || a.service.localeCompare(b.service));
     const maximum = Math.max(0, ...sorted.map((entry) => entry.period[metric] ?? 0));
     return [metric, sorted.map((entry) => ({ service: entry.service, metric, value: entry.period[metric],
       proportion: maximum ? (entry.period[metric] ?? 0) / maximum : 0, needsAction: entry.latestStatus === 'worse' }))];
@@ -353,6 +353,9 @@ export function view(rows, issues, { q = '', service, from, to } = {}) {
   const inView = listServices(selectRows(rows, { q, service }));
   const services = ringServices.filter((entry) => inView.includes(entry.service));
   const scope = selectRows(rows, { q, service });
+  // An exact selected name in Find represents selection; other text still scopes comparison.
+  const rankingNames = listServices(selectRows(rows, { ...windows.period, q: q.trim().toLowerCase() === service ? '' : q }));
+  const rankingServices = ringServices.filter((entry) => rankingNames.includes(entry.service));
   return {
     asOf: bounds.to, dataRange: bounds, ...windows,
     alerts: trends.filter((trend) => trend.status === 'worse').map(({ service, onset, reasons }) => ({ service, onset, reasons })),
@@ -360,6 +363,6 @@ export function view(rows, issues, { q = '', service, from, to } = {}) {
     order: [...ringServices].sort((a, b) => Number(b.latestStatus === 'worse') - Number(a.latestStatus === 'worse') ||
       a.service.localeCompare(b.service)).map((entry) => entry.service),
     inView, ringServices, services, summary: fleetSummary(scope, services, windows), issues,
-    ...analytics(scope, services, dates),
+    ...analytics(scope, services, dates, rankingServices),
   };
 }

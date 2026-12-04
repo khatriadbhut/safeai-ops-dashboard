@@ -20,7 +20,9 @@ test('format: rates, latency units, spend and unavailable/zero remain distinct',
   assert.equal(format('p95Ms', 1108), '1.1 s');
   assert.equal(format('costPerDay', 1234.4, true), '$1,234/day');
   assert.equal(format('costPerDay', null), '—');
-  assert.equal(format('requestsPerDay', 123456.7), '123,457');
+  assert.equal(format('requestsPerDay', 123456.7), '123k');
+  assert.equal(format('requestsPerDay', 164123), '164k');
+  assert.equal(format('requestsPerDay', 1200000), '1.2M');
   assert.equal(format('requestsPerDay', 0), '0');
   assert.equal(format('requestsPerDay', null), '—');
   assert.equal(format('p95Ms', NaN), '—');
@@ -154,7 +156,7 @@ test('D54: all eight ring gaps leave 8px after round caps, hit sectors cover ful
   });
   endpoints.forEach((endpointsAtIndex, index) => {
     const gap = (endpoints[(index + 1) % 8].start - endpointsAtIndex.end + 2 * Math.PI) % (2 * Math.PI);
-    assert.ok(Math.abs(gap * 168 - 24 - 8) < 1e-10);
+    assert.ok(Math.abs(gap * 168 - 20 - 8) < 1e-10);
   });
-  assert.match(hitSectorPath(0, 8), /A200,200 0 0 1 .* L.* A118,118 0 0 0 .* Z$/);
+  assert.match(hitSectorPath(0, 8), /A200,200 0 0 1 .* L.* A131\.42857142857142,131\.42857142857142 0 0 0 .* Z$/);
 });

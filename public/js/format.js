@@ -4,7 +4,7 @@ export function format(metric, value, daily = false) {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
   if (metric === 'errorRate') return `${(value * 100).toFixed(2)}%`;
   if (metric === 'p95Ms') return value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`;
-  if (metric === 'requestsPerDay') return Math.round(value).toLocaleString('en-US');
+  if (metric === 'requestsPerDay') return new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 }).format(value).replace('K', 'k');
   return `$${Math.round(value).toLocaleString('en-US')}${daily ? '/day' : ''}`;
 }
 export function dateLabel(iso, options = {}) {

@@ -9,7 +9,10 @@ const $ = (selector) => document.querySelector(selector);
 const store = createState({ location: window.location, history: window.history, events: window });
 const api = createApi();
 let data, timer, error;
-const select = (service) => store.set({ service, q: service }, 'select');
+const select = (service) => {
+  const state = store.get();
+  store.set({ service, q: state.q.trim().toLowerCase() === state.service ? '' : state.q }, 'select');
+};
 const reset = () => store.set({ from: '', to: '' }, 'range');
 function changeRange(range, source = 'range') {
   if (source === 'range-commit') { clearTimeout(timer); timer = setTimeout(load, 150); }

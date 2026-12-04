@@ -14,7 +14,7 @@ export function createRanking(root, select) {
         row = el('button', { type: 'button', class: 'ranking-row', 'data-service': entry.service });
         const track = el('span', { class: 'ranking-track', 'aria-hidden': true }); track.append(el('span', { class: 'ranking-bar' }));
         row.append(el('span', { class: 'ranking-name' }, entry.service), track, el('span', { class: 'ranking-value' }));
-        row.addEventListener('click', () => select(entry.service)); nodes.set(entry.service, row);
+        row.addEventListener('click', () => select(row.getAttribute('aria-pressed') === 'true' ? '' : entry.service)); nodes.set(entry.service, row);
       }
       row.classList.toggle('worse', entry.needsAction); row.setAttribute('aria-pressed', state.service === entry.service);
       row.querySelector('.ranking-bar').style.width = `${entry.proportion * 100}%`;

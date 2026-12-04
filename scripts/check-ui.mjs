@@ -35,7 +35,7 @@ try {
   page.on('pageerror', (error) => failures.push(error.message));
   page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) failures.push(message.text()); });
   const ready = () => page.waitForFunction(() => document.body.dataset.status === 'ready' && document.body.dataset.loading === 'false');
-  const open = async (query = '') => { await page.goto(`${base}/${query}`); await ready(); };
+  const open = async (query = '') => { await page.mouse.move(1, 1); await page.goto(`${base}/${query}`); await ready(); };
   const getView = async (query = '') => (await fetch(`${base}/api/view${query}`)).json();
   const waitSelected = (service) => page.waitForFunction((name) => document.querySelector(`.segment[data-service="${name}"]`)?.getAttribute('aria-pressed') === 'true' && document.body.dataset.loading === 'false', service);
   async function checkCopy() {
@@ -76,22 +76,50 @@ try {
         width: '380px', height: '380px', background: 'rgb(245, 176, 65)' }]);
   }
   async function arc(name, click = false) {
+    await page.locator('#ring svg').scrollIntoViewIfNeeded();
     const segments = await page.locator('.segment').evaluateAll((nodes) => nodes.map((node) => node.dataset.service));
     const index = segments.indexOf(name); assert.ok(index >= 0);
-    const box = await page.locator('#ring svg').boundingBox(), angle = ((index + .5) * 360 / segments.length - 90) * Math.PI / 180;
-    const x = box.x + box.width / 2 + 168 / 420 * box.width * Math.cos(angle);
-    const y = box.y + box.height / 2 + 168 / 420 * box.height * Math.sin(angle);
+    const angle = ((index + .5) * 360 / segments.length - 90) * Math.PI / 180;
+    const { x, y } = await page.locator('#ring svg').evaluate((node, angle) => {
+      const point = new DOMPoint(210 + 168 * Math.cos(angle), 210 + 168 * Math.sin(angle)).matrixTransform(node.getScreenCTM());
+      return { x: point.x, y: point.y };
+    }, angle);
     await page.mouse.move(x, y); if (click) await page.mouse.click(x, y);
   }
+  async function checkRingGeometry() {
+    const result = await page.locator('.ring-centre').evaluate((disc) => {
+      const bounds = disc.getBoundingClientRect(), cx = bounds.x + bounds.width / 2, cy = bounds.y + bounds.height / 2;
+      const radius = bounds.width * .425;
+      const inside = (box) => [box.left, box.right].every((x) => [box.top, box.bottom].every((y) => Math.hypot(x - cx, y - cy) <= radius + .1));
+      const lines = [...disc.children].filter((node) => !node.hidden);
+      const outside = [];
+      const walker = document.createTreeWalker(disc, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        if (!walker.currentNode.textContent.trim()) continue;
+        const range = document.createRange(); range.selectNodeContents(walker.currentNode);
+        for (const box of range.getClientRects()) {
+          if (box.width && box.height && !inside(box)) outside.push(walker.currentNode.textContent);
+        }
+      }
+      return { lines: lines.length, outside, overlapping: lines.some((node, index) => index &&
+        node.getBoundingClientRect().top < lines[index - 1].getBoundingClientRect().bottom) };
+    });
+    assert.equal(result.lines, await page.locator('.centre-service:visible').count() ? 3 : 2, 'Disc has three service lines or two default lines');
+    assert.deepEqual(result.outside, [], 'Every disc text box stays inside 85% of its radius');
+    assert.equal(result.overlapping, false, 'Disc lines do not overlap');
+    const clipped = await page.locator('.segment-name').evaluateAll((nodes) => nodes.filter((node) => {
+      const box = node.getBoundingClientRect(), viewport = node.ownerSVGElement.getBoundingClientRect();
+      return box.left < viewport.left || box.right > viewport.right || box.top < viewport.top || box.bottom > viewport.bottom;
+    }).map((node) => node.textContent));
+    assert.deepEqual(clipped, [], 'Every curved label bbox stays inside the SVG viewport');
+  }
   async function checkDisc(entry, metric) {
-    const metrics = ['errorRate', 'p95Ms', 'costPerDay'].filter((key) => key !== metric).concat('requestsPerDay');
+    assert.equal(await page.locator('.centre-service').textContent(), entry.service);
     assert.equal(await page.locator('.centre-region').textContent(), entry.region);
-    assert.equal(await page.locator('.centre-was').textContent(), `was ${format(metric, entry.previous?.[metric])}`);
-    assert.equal(await page.locator('.centre-detail:visible').count(), 3, 'Disc lists exactly three extra service rows');
-    assert.deepEqual(await page.locator('.centre-detail').evaluateAll((nodes) => nodes.map((node) => node.dataset.detailMetric)), metrics);
-    assert.deepEqual(await page.locator('.centre-detail-value').allTextContents(), metrics.map((key) => format(key, entry.period[key])));
-    assert.deepEqual(await page.locator('.centre-detail-was').allTextContents(), metrics.map((key) => `was ${format(key, entry.previous?.[key])}`));
-    assert.equal(await page.locator('.show-all').isVisible(), true);
+    assert.equal(await page.locator('.centre-value').textContent(), format(metric, entry.period[metric]));
+    assert.equal(await page.locator('.centre-summary').textContent(), `was ${format(metric, entry.previous?.[metric])} · ${format('requestsPerDay', entry.period.requestsPerDay)} requests a day`);
+    assert.equal(await page.locator('.ring-centre > :visible').count(), 3, 'Selected/hovered disc has exactly three text lines');
+    await checkRingGeometry();
   }
   await open(); const api = await getView();
   assert.equal(await page.locator('h1').innerText(), 'search is getting worse.');
@@ -107,7 +135,16 @@ try {
   assert.equal(await page.locator('.day-dots circle[fill="rgba(245,245,247,.90)"]').count(), 21);
   assert.equal(await page.locator('[data-metric="costPerDay"] .day-dots circle[fill="none"]').count(), 2);
   assert.equal(await page.locator('.handle-pill').evaluateAll((nodes) => nodes.every((node) => node.getAttribute('width') === '3' && node.getAttribute('height') === '14')), true);
-  await checkCopy(); await checkDayDots(); await checkAtmosphere();
+  await checkCopy(); await checkDayDots(); await checkAtmosphere(); await checkRingGeometry();
+  assert.equal(await page.locator('.segment-arc').evaluateAll((nodes) => nodes.every((node) => getComputedStyle(node).strokeWidth === '20px')), true);
+  await arc('reports');
+  await page.waitForFunction(() => {
+    const style = getComputedStyle(document.querySelector('.segment[data-service="reports"] .segment-arc'));
+    if (style.stroke !== 'rgba(255, 255, 255, 0.42)') return false;
+    const transform = new DOMMatrix(style.transform);
+    return Math.abs(Math.hypot(transform.e, transform.f) - 3) < .01;
+  });
+  await page.mouse.move(1, 1);
   assert.equal(await page.locator('.action-count:visible').count(), 1);
   const curves = await page.locator('.segment path[data-reversed]').evaluateAll((nodes) => nodes.map((node) => ({ reverse: node.dataset.reversed, d: node.getAttribute('d') })));
   curves.forEach((curve, index) => {
@@ -123,27 +160,41 @@ try {
 
   await arc('search', true); await waitSelected('search');
   await checkDisc(api.ringServices.find((entry) => entry.service === 'search'), 'errorRate');
+  assert.equal(await page.locator('.ranking-row').count(), 8, 'Worst first still shows eight rows with search selected');
+  const selectedRow = page.locator('.ranking-row[data-service="search"]');
+  assert.equal(await selectedRow.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await selectedRow.evaluate((row) => ({ background: getComputedStyle(row).backgroundColor,
+    color: getComputedStyle(row.querySelector('.ranking-name')).color })), { background: 'rgba(255, 255, 255, 0.06)', color: 'rgb(245, 245, 247)' });
+  const selectedArc = await page.locator('.segment.selected .segment-arc').evaluate((node) => ({ stroke: getComputedStyle(node).stroke, filter: getComputedStyle(node).filter }));
+  assert.match(selectedArc.stroke, /action-gradient/); assert.match(selectedArc.filter, /selected-action-glow/);
   assert.equal(new URL(page.url()).searchParams.get('service'), 'search');
   assert.equal(await page.locator('.segment[aria-disabled="false"]').count(), 8);
   await arc('reports', true); await waitSelected('reports');
   assert.equal(await page.locator('.centre-service').textContent(), 'reports');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.segment.selected .segment-arc')).stroke === 'rgb(245, 245, 247)');
+  assert.match(await page.locator('.segment.selected .segment-arc').evaluate((node) => getComputedStyle(node).filter), /selected-glow/);
   await page.getByRole('button', { name: 'Show all services', exact: true }).click(); await ready();
   await page.waitForFunction(() => !document.querySelector('.segment.selected'));
-  // Move 60 screen pixels off a point on the visible arc: 48 inward and 36 tangential.
-  // The diagonal lands in the specified r=118–200 sector, clear of both stroke and disc.
-  const ringBox = await page.locator('#ring svg').boundingBox();
-  const index = api.order.indexOf('reports'), angle = ((index + .5) * 360 / api.order.length - 90) * Math.PI / 180;
-  const radius = 168 * ringBox.width / 420;
-  const arcPoint = { x: ringBox.x + ringBox.width / 2 + radius * Math.cos(angle),
-    y: ringBox.y + ringBox.height / 2 + radius * Math.sin(angle) };
-  const hitPoint = { x: arcPoint.x - 48 * Math.cos(angle) - 36 * Math.sin(angle),
-    y: arcPoint.y - 48 * Math.sin(angle) + 36 * Math.cos(angle) };
-  assert.ok(Math.abs(Math.hypot(hitPoint.x - arcPoint.x, hitPoint.y - arcPoint.y) - 60) < 1e-8);
-  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('.segment-hit'), hitPoint), true);
-  await page.mouse.click(hitPoint.x, hitPoint.y); await waitSelected('reports');
-  await checkDisc(api.ringServices.find((entry) => entry.service === 'reports'), 'errorRate');
-  await page.getByRole('button', { name: 'Show all services', exact: true }).click(); await ready();
-  pass('Clicking 60 px off the arc into its invisible sector selects the service; disc lists three full-number rows');
+  const hitPoints = await page.locator('.segment[data-service="reports"] .segment-arc').evaluate((arc) => {
+    const disc = document.querySelector('.ring-centre').getBoundingClientRect();
+    const centre = { x: disc.x + disc.width / 2, y: disc.y + disc.height / 2 };
+    const matrix = arc.getScreenCTM();
+    const midpoint = arc.getPointAtLength(arc.getTotalLength() / 2).matrixTransform(matrix);
+    const radius = Math.hypot(midpoint.x - centre.x, midpoint.y - centre.y);
+    const halfStroke = parseFloat(getComputedStyle(arc).strokeWidth) * Math.hypot(matrix.a, matrix.b) / 2;
+    const sectorOuterRadius = 200 * Math.hypot(matrix.a, matrix.b);
+    return [(disc.width / 2 + radius - halfStroke) / 2, (radius + halfStroke + sectorOuterRadius) / 2].map((distance) => ({
+      x: centre.x + (midpoint.x - centre.x) * distance / radius,
+      y: centre.y + (midpoint.y - centre.y) * distance / radius,
+    }));
+  });
+  for (const hitPoint of hitPoints) {
+    assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('.segment-hit'), hitPoint), true);
+    await page.mouse.click(hitPoint.x, hitPoint.y); await waitSelected('reports');
+    await checkDisc(api.ringServices.find((entry) => entry.service === 'reports'), 'errorRate');
+    await page.getByRole('button', { name: 'Show all services', exact: true }).click(); await ready();
+  }
+  pass('Clicks between disc and arc and midway between arc and sector outer edges select the service; disc has three contained lines');
   await page.locator('.segment[data-service="search"]').focus(); await page.keyboard.press('ArrowRight');
   assert.equal(await page.locator('.segment[data-service="auth-api"]').evaluate((node) => node === document.activeElement), true);
   await page.keyboard.press('Enter'); await waitSelected('auth-api');
@@ -162,6 +213,9 @@ try {
   }
   await page.locator('.ranking-row[data-service="reports"]').click(); await waitSelected('reports');
   assert.equal(new URL(page.url()).searchParams.get('service'), 'reports');
+  await page.locator('.ranking-row[data-service="reports"]').click(); await ready();
+  assert.equal(await page.locator('.segment.selected').count(), 0, 'Clicking the selected ranking row clears selection');
+  assert.equal(await page.locator('.ranking-row').count(), 8);
   await open(); await page.locator('[data-metric="p95Ms"]').click(); await page.goBack();
   await page.waitForFunction(() => document.querySelector('[data-metric="errorRate"]').getAttribute('aria-selected') === 'true');
   await page.goForward(); await page.waitForFunction(() => document.querySelector('[data-metric="p95Ms"]').getAttribute('aria-selected') === 'true');
@@ -170,8 +224,13 @@ try {
   await open(); await page.keyboard.press('/'); assert.equal(await page.locator('#find').evaluate((node) => node === document.activeElement), true);
   await page.locator('#find').fill('ap-south'); await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 2);
   assert.equal(await page.locator('.segment.filtered').evaluateAll((nodes) => nodes.every((node) => node.getAttribute('tabindex') === '-1' && node.getAttribute('aria-disabled') === 'true')), true);
+  const regionRanking = await page.locator('.ranking-name').allTextContents();
+  await page.locator(`.ranking-row[data-service="${regionRanking[0]}"]`).click(); await waitSelected(regionRanking[0]);
+  assert.deepEqual(await page.locator('.ranking-name').allTextContents(), regionRanking, 'Selection retains the find-text comparison scope');
+  assert.equal(await page.locator('#find').inputValue(), 'ap-south');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => document.querySelectorAll('.segment.filtered').length === 0);
   await page.locator('#find').fill('search'); await waitSelected('search');
+  assert.equal(await page.locator('.ranking-row').count(), 8, 'Exact-name search selection retains all eight ranking rows');
   await page.locator('#find').fill('xyz'); await page.waitForFunction(() => document.querySelector('h1').textContent === 'No service matches “xyz”.');
   assert.deepEqual(await page.locator('.metric-value').allTextContents(), ['—', '—', '—']);
   assert.equal(await page.locator('.ranking-empty').textContent(), 'No services');
@@ -301,14 +360,14 @@ try {
   failures.push(...expectedFailures);
   pass('Obsolete responses cannot overwrite current selection; invalid-date Reset and failed-fetch Retry recover');
 
-  for (const width of [320, 375, 1024, 1440]) {
+  for (const width of [320, 375, 560, 640, 768, 1024, 1200, 1440]) {
     await page.setViewportSize({ width, height: width < 1024 ? 812 : 1000 });
     for (const query of ['', '?service=search', '?service=reports', '?q=xyz', '?from=2026-10-01&to=2026-10-30']) {
       await open(query);
-      await checkCopy(); await checkDayDots();
+      await checkCopy(); await checkDayDots(); await checkRingGeometry();
       const overflow = await page.evaluate(() => {
         const viewport = window.innerWidth;
-        const offenders = [...document.querySelectorAll('.workspace, .ring, .ring-drawing, .ring-centre, .centre-detail, .cards, .card, .metric-value, .chip:not([hidden]), .reason-values, .title, .pill, .ranking-row')].filter((node) => {
+        const offenders = [...document.querySelectorAll('.workspace, .ring, .ring-drawing, .ring-centre, .cards, .card, .metric-value, .chip:not([hidden]), .reason-values, .title, .pill, .ranking-row')].filter((node) => {
           const box = node.getBoundingClientRect();
           return box.width && (box.left < -1 || box.right > viewport + 1 || node.scrollWidth > node.clientWidth + 1);
         }).map((node) => ({ element: `${node.tagName.toLowerCase()}#${node.id}.${node.className}`,
@@ -323,6 +382,13 @@ try {
       assert.deepEqual(heavy, [], `Heavy text at ${width}px`);
     }
     await open();
+    for (const metric of ['errorRate', 'p95Ms', 'costPerDay']) {
+      await page.locator(`[data-metric="${metric}"]`).click();
+      for (const entry of api.ringServices) {
+        await arc(entry.service); await checkDisc(entry, metric);
+      }
+    }
+    await open();
     if ([375, 1440].includes(width)) await page.screenshot({ path: new URL(width === 375 ? 'mobile.png' : 'desktop.png', shots).pathname, fullPage: true });
     await page.locator('#data-pill').click();
     await checkCopy();
@@ -332,7 +398,7 @@ try {
   await checkAtmosphere();
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), 'dark');
   assert.equal(await page.locator('.card').first().evaluate((node) => getComputedStyle(node).borderRadius), '28px');
-  pass('Single action count, tinted chips, 30 period-aware dots per card; two static blobs; no overflow at 320/375/1024/1440');
+  pass('Three disc lines inside 85% radius, unclipped labels, every service/metric at 320–1440; no overflow; static atmosphere and day dots');
   assert.deepEqual(failures, [], 'Console warnings, errors or uncaught errors'); pass('No unexpected console output');
   console.log(`check:ui: ${passes.length} groups passed, 0 failed`);
 } finally {

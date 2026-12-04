@@ -371,7 +371,10 @@ test('v4: rankings sort each selected-period metric independently with server ba
     assert.ok(Math.abs(data.ranking[metric][2].proportion - 1 / 3) < 1e-12);
     assert.ok(data.ranking[metric].every((entry) => entry.metric === metric && !entry.needsAction));
   }
-  assert.equal(view(rows, [], { service: 'beta' }).ranking.errorRate.length, 1);
+  assert.deepEqual(view(rows, [], { service: 'beta' }).ranking, data.ranking);
+  assert.deepEqual(view(rows, [], { q: 'beta', service: 'beta' }).ranking, data.ranking);
+  assert.deepEqual(view(rows, [], { q: 'a', service: 'beta' }).ranking, data.ranking);
+  assert.deepEqual(view(rows, [], { q: 'alph', service: 'beta' }).ranking.errorRate.map((row) => row.service), ['alpha']);
   assert.deepEqual(view(rows, [], { q: 'none' }).ranking.errorRate, []);
 });
 
