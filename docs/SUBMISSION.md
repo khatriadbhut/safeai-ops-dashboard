@@ -2,8 +2,10 @@
 
 Repository: https://github.com/khatriadbhut/safeai-ops-dashboard
 
-The repository is public; its README was verified accessible without authentication. A live deployment
-is not included: the brief accepts a public repository alone. This draft is not a submitted application.
+Live dashboard: https://safeai-ops-dashboard-pink.vercel.app
+
+The repository and production dashboard are public. The dashboard was deployed through the Vercel
+CLI. This draft is not a submitted application.
 
 ## What did you build?
 

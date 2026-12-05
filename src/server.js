@@ -83,7 +83,7 @@ async function serveStatic(response, pathname) {
   }
 }
 
-async function handleRequest(request, response) {
+async function dispatchRequest(request, response) {
   if (request.method !== 'GET') {
     response.setHeader('Allow', 'GET');
     json(response, 405, { error: 'Only GET requests are supported.' });
@@ -144,13 +144,16 @@ function serveApi(response, pathname, params) {
   }
 }
 
+/** Shared request handler for the local server and Vercel Function. */
+export function handleRequest(request, response) {
+  return dispatchRequest(request, response).catch(() => {
+    json(response, 500, { error: 'Internal server error.' });
+  });
+}
+
 /** Create an unbound HTTP server using the dataset loaded once when this module boots. */
 export function createServer() {
-  return httpServer((request, response) => {
-    handleRequest(request, response).catch(() => {
-      json(response, 500, { error: 'Internal server error.' });
-    });
-  });
+  return httpServer(handleRequest);
 }
 
 const invokedPath = process.argv[1] ? resolve(process.argv[1]) : null;
